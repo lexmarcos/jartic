@@ -71,6 +71,10 @@ palpite, acerto ou conversa, conforme a fase e a situação do jogador.
 | Pontos por rodada | 250 000 |
 | Tamanho da mensagem | `MAX_CHAT_MESSAGE_LENGTH` (200) |
 | Cor | apenas `#rrggbb` |
+
+`tool` aceita `pen`, `eraser`, `fill`, `line`, `rectangle`,
+`rectangleFilled`, `circle` e `triangle`. Formas usam o primeiro e o último
+ponto como limites; `fill` usa um único ponto como origem do preenchimento.
 | Espessura | 1 a 72 |
 | Coordenadas | normalizadas, limitadas a `0..=1` |
 

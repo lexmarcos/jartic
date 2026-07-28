@@ -16,13 +16,10 @@ export function GameViewModel() {
       round={model.round}
       isDrawer={model.isDrawer}
       wordDisplay={model.wordDisplay}
-      wordHelp={model.wordHelp}
       timerEndsAt={model.timer.endsAt}
       timerTotalSeconds={model.timer.total}
-      timerLabel={model.timer.label}
       serverOffsetMs={model.connection.serverOffsetMs}
       players={snapshot.players}
-      scoreboard={snapshot.scoreboard}
       currentPlayerId={snapshot.you.id}
       isLeader={snapshot.you.isLeader}
       canGuess={model.canGuess}

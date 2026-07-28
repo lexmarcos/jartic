@@ -327,15 +327,19 @@ mod tests {
             "strokeId": "s1",
             "color": "#ff0000",
             "width": 4,
-            "tool": "pen",
+            "tool": "rectangleFilled",
             "points": [{ "x": 0.1, "y": 0.2 }]
         }"##;
         let event: ClientEvent = serde_json::from_str(raw).expect("evento válido");
         match event {
             ClientEvent::DrawStroke {
-                stroke_id, points, ..
+                stroke_id,
+                tool,
+                points,
+                ..
             } => {
                 assert_eq!(stroke_id, "s1");
+                assert_eq!(tool, DrawTool::RectangleFilled);
                 assert_eq!(points.len(), 1);
             }
             _ => panic!("variante inesperada"),

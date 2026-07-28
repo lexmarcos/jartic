@@ -37,8 +37,21 @@
   background: linear-gradient(180deg, #ffcfa0 0%, #d98d4f 100%);
 }
 
-.podium__medal {
-  font-size: 1.6rem;
+.podium__medal .icon {
+  width: 30px;
+  height: 30px;
+}
+
+.podium__medal--gold {
+  color: #d4a017;
+}
+
+.podium__medal--silver {
+  color: #8e97a8;
+}
+
+.podium__medal--bronze {
+  color: #a9602c;
 }
 
 .podium__name {

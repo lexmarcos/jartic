@@ -4,7 +4,6 @@ import type {
   GuessOutcome,
   PublicPlayer,
   PublicRound,
-  ScoreEntry,
   ServerEventOf,
 } from '../services/protocol/events';
 import type { DrawingListener } from '../services/roomConnection/roomConnection.types';
@@ -18,13 +17,10 @@ export type GameViewProps = {
   isDrawer: boolean;
   /** Palavra completa para o desenhista, máscara para os demais. */
   wordDisplay: string;
-  wordHelp: string;
   timerEndsAt: number | null;
   timerTotalSeconds: number;
-  timerLabel: string;
   serverOffsetMs: number;
   players: PublicPlayer[];
-  scoreboard: ScoreEntry[];
   currentPlayerId: string;
   isLeader: boolean;
   canGuess: boolean;

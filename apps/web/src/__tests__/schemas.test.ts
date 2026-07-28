@@ -97,4 +97,28 @@ describe('protocolo do servidor', () => {
       parseServerEvent(JSON.stringify({ type: 'chat.message', eventId: 'e', timestamp: 1 })),
     ).toBeNull();
   });
+
+  it('aceita as novas formas do quadro compartilhado', () => {
+    const event = parseServerEvent(
+      JSON.stringify({
+        type: 'draw.stroke',
+        eventId: 'e2',
+        timestamp: 1,
+        roundId: 'r1',
+        strokeId: 's1',
+        color: '#ff7a18',
+        width: 6,
+        tool: 'rectangleFilled',
+        points: [
+          { x: 0.1, y: 0.1 },
+          { x: 0.5, y: 0.5 },
+        ],
+      }),
+    );
+
+    expect(event?.type).toBe('draw.stroke');
+    if (event?.type === 'draw.stroke') {
+      expect(event.tool).toBe('rectangleFilled');
+    }
+  });
 });

@@ -27,8 +27,27 @@
 }
 
 .scoreboard__position {
+  display: grid;
+  place-items: center;
   font-weight: bold;
   text-align: center;
+}
+
+.scoreboard__medal {
+  width: 20px;
+  height: 20px;
+}
+
+.scoreboard__medal--gold {
+  color: #d4a017;
+}
+
+.scoreboard__medal--silver {
+  color: #8e97a8;
+}
+
+.scoreboard__medal--bronze {
+  color: #a9602c;
 }
 
 .scoreboard__name {

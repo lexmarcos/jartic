@@ -1,6 +1,19 @@
 import './playerList.css';
 
-import type { PlayerListViewProps } from './playerList.types';
+import { Icon } from '../shared/components/icon';
+import type { PlayerListViewProps, PlayerRow } from './playerList.types';
+
+function PlayerMarks({ player }: { player: PlayerRow }) {
+  if (!player.isLeader && !player.isDrawing && !player.hasGuessed) return null;
+
+  return (
+    <span className="player-list__marks">
+      {player.isLeader ? <Icon name="crown" /> : null}
+      {player.isDrawing ? <Icon name="pencil" /> : null}
+      {player.hasGuessed ? <Icon name="hand-ok" /> : null}
+    </span>
+  );
+}
 
 export function PlayerListView(props: PlayerListViewProps) {
   return (
@@ -20,19 +33,23 @@ export function PlayerListView(props: PlayerListViewProps) {
             key={player.id}
             className={`player-list__item${player.connected ? '' : ' player-list__item--away'}`}
           >
-            <span className="player-list__marks" aria-hidden="true">
-              {player.isLeader ? '👑' : ''}
-              {player.isDrawing ? '✏️' : ''}
-              {player.hasGuessed ? '✅' : ''}
+            <span
+              className="player-list__avatar"
+              style={{ background: `hsl(${player.avatarHue} 72% 55%)` }}
+              aria-hidden="true"
+            >
+              {player.initial}
+              <PlayerMarks player={player} />
             </span>
 
-            <span className="player-list__name">
-              {player.nickname}
-              {player.isYou ? <span className="badge badge--blue">você</span> : null}
-              {!player.connected ? <span className="badge badge--grey">offline</span> : null}
+            <span className="player-list__info">
+              <span className="player-list__name">
+                {player.nickname}
+                {player.isYou ? <span className="badge badge--blue">você</span> : null}
+                {!player.connected ? <span className="badge badge--grey">offline</span> : null}
+              </span>
+              <span className="player-list__score">{player.score} pts</span>
             </span>
-
-            <span className="player-list__score">{player.score}</span>
 
             {player.kickable ? (
               <button

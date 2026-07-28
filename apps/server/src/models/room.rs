@@ -59,6 +59,12 @@ pub struct RoomSettings {
 pub enum DrawTool {
     Pen,
     Eraser,
+    Fill,
+    Line,
+    Rectangle,
+    RectangleFilled,
+    Circle,
+    Triangle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

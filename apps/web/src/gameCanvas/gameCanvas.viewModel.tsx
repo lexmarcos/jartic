@@ -1,6 +1,6 @@
 import { useGameCanvasModel } from './gameCanvas.model';
 import { GameCanvasView } from './gameCanvas.view';
-import { PALETTE, WIDTHS, type GameCanvasProps } from './gameCanvas.types';
+import { DRAW_TOOLS, PALETTE, WIDTHS, type GameCanvasProps } from './gameCanvas.types';
 
 export function GameCanvasViewModel(props: GameCanvasProps) {
   const model = useGameCanvasModel(props);
@@ -11,6 +11,11 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       canvasRef={model.canvasRef}
       canDraw={props.canDraw}
       drawerName={props.drawerName}
+      drawerWord={props.drawerWord}
+      roundResult={props.roundResult}
+      timerEndsAt={props.timerEndsAt}
+      timerTotalSeconds={props.timerTotalSeconds}
+      serverOffsetMs={props.serverOffsetMs}
       tool={model.tool}
       color={model.color}
       width={model.width}
@@ -18,6 +23,7 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       canRedo={model.canRedo}
       palette={PALETTE}
       widths={WIDTHS}
+      tools={DRAW_TOOLS}
       onSelectTool={model.setTool}
       onSelectColor={model.setColor}
       onSelectWidth={model.setWidth}

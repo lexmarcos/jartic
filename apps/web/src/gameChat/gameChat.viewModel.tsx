@@ -7,12 +7,14 @@ export function GameChatViewModel(props: GameChatProps & { disabled?: boolean })
 
   return (
     <GameChatView
-      rows={model.rows}
+      guessRows={model.guessRows}
+      recordRows={model.recordRows}
       draft={model.draft}
       placeholder={model.placeholder}
       feedback={model.feedback}
       disabled={props.disabled ?? false}
       listRef={model.listRef}
+      recordsRef={model.recordsRef}
       onDraftChange={model.setDraft}
       onSubmit={model.handleSubmit}
     />

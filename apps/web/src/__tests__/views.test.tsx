@@ -5,11 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ContinueRoomModal } from '../continueRoomModal';
 import { GameCanvasView } from '../gameCanvas/gameCanvas.view';
-import { PALETTE, WIDTHS } from '../gameCanvas/gameCanvas.types';
+import { DRAW_TOOLS, PALETTE, WIDTHS } from '../gameCanvas/gameCanvas.types';
 import { GameChat } from '../gameChat';
 import { HomeView } from '../home/home.view';
 import { PlayerList } from '../playerList';
 import { Countdown } from '../shared/components/countdown';
+import { Toast, ToastViewport } from '../shared/components/toast';
 import type { RoomListItem } from '../services/api/rooms';
 import type { PublicPlayer } from '../services/protocol/events';
 import { createRef } from 'react';
@@ -158,11 +159,31 @@ describe('Countdown', () => {
   });
 });
 
+describe('Toast', () => {
+  it('mostra o aviso fora do layout e permite fechá-lo', async () => {
+    const onDismiss = vi.fn();
+    render(
+      <ToastViewport>
+        <Toast message="Calma aí! Muitas mensagens." tone="error" onDismiss={onDismiss} />
+      </ToastViewport>,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Calma aí! Muitas mensagens.');
+    await userEvent.click(screen.getByRole('button', { name: 'Fechar aviso' }));
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+});
+
 describe('controles do quadro', () => {
   const canvasProps = {
     containerRef: createRef<HTMLDivElement>(),
     canvasRef: createRef<HTMLCanvasElement>(),
     drawerName: 'Jhow',
+    drawerWord: 'Tucano',
+    roundResult: null,
+    timerEndsAt: Date.now() + 30_000,
+    timerTotalSeconds: 60,
+    serverOffsetMs: 0,
     tool: 'pen' as const,
     color: '#000000',
     width: 6,
@@ -170,6 +191,7 @@ describe('controles do quadro', () => {
     canRedo: false,
     palette: PALETTE,
     widths: WIDTHS,
+    tools: DRAW_TOOLS,
     onSelectTool: vi.fn(),
     onSelectColor: vi.fn(),
     onSelectWidth: vi.fn(),
@@ -186,6 +208,7 @@ describe('controles do quadro', () => {
 
     expect(screen.queryByRole('button', { name: /Lápis/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Limpar' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Sua palavra: Tucano')).not.toBeInTheDocument();
     expect(screen.getByText('Jhow está desenhando')).toBeInTheDocument();
   });
 
@@ -193,8 +216,37 @@ describe('controles do quadro', () => {
     render(<GameCanvasView {...canvasProps} canDraw />);
 
     expect(screen.getByRole('button', { name: /Lápis/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lata de tinta' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retângulo preenchido' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Limpar' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Desfazer/ })).toBeDisabled();
+    expect(screen.getByLabelText('Sua palavra: Tucano')).toBeInTheDocument();
+  });
+
+  it('revela a resposta dentro do quadro no intervalo', () => {
+    render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        roundResult={{
+          type: 'round.ended',
+          eventId: 'event-1',
+          timestamp: 1,
+          roundId: 'round-1',
+          reason: 'timeUp',
+          word: 'robô',
+          drawerId: 'p1',
+          drawerName: 'Jhow',
+          drawerPoints: 0,
+          hits: [],
+          scoreboard: [],
+          nextPhaseEndsAt: 10,
+          serverTime: 1,
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('A resposta era:robô');
   });
 });
 

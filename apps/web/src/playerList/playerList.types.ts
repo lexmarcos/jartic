@@ -10,6 +10,10 @@ export type PlayerListProps = {
 export type PlayerRow = PublicPlayer & {
   isYou: boolean;
   kickable: boolean;
+  /** Inicial exibida no avatar redondo. */
+  initial: string;
+  /** Matiz (0-359) do fundo do avatar, derivada do id. */
+  avatarHue: number;
 };
 
 export type PlayerListViewProps = {

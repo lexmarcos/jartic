@@ -20,7 +20,16 @@ export type RoomStatus = z.infer<typeof roomStatusSchema>;
 export const roundPhaseSchema = z.enum(['preparing', 'drawing']);
 export type RoundPhase = z.infer<typeof roundPhaseSchema>;
 
-export const drawToolSchema = z.enum(['pen', 'eraser']);
+export const drawToolSchema = z.enum([
+  'pen',
+  'eraser',
+  'fill',
+  'line',
+  'rectangle',
+  'rectangleFilled',
+  'circle',
+  'triangle',
+]);
 export type DrawTool = z.infer<typeof drawToolSchema>;
 
 export const pointSchema = z.object({ x: z.number(), y: z.number() });

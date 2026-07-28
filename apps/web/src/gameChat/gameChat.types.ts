@@ -15,12 +15,14 @@ export type ChatRow = ChatMessage & {
 };
 
 export type GameChatViewProps = {
-  rows: ChatRow[];
+  guessRows: ChatRow[];
+  recordRows: ChatRow[];
   draft: string;
   placeholder: string;
   feedback: { tone: 'good' | 'warn' | 'bad'; text: string } | null;
   disabled: boolean;
   listRef: React.RefObject<HTMLUListElement>;
+  recordsRef: React.RefObject<HTMLUListElement>;
   onDraftChange: (value: string) => void;
   onSubmit: () => void;
 };

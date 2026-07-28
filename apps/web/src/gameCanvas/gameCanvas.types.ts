@@ -1,15 +1,31 @@
 import type { RefObject } from 'react';
 
-import type { ClientEvent, DrawTool, Stroke } from '../services/protocol/events';
+import type { ClientEvent, DrawTool, ServerEventOf, Stroke } from '../services/protocol/events';
 import type { DrawingListener } from '../services/roomConnection/roomConnection.types';
 
 export type GameCanvasProps = {
   /** Somente o desenhista da rodada consegue riscar a tela. */
   canDraw: boolean;
   drawerName: string | null;
+  drawerWord: string | null;
+  roundResult: ServerEventOf<'round.ended'> | null;
+  timerEndsAt: number | null;
+  timerTotalSeconds: number;
+  serverOffsetMs: number;
   send: (event: ClientEvent) => void;
   subscribeToDrawing: (listener: DrawingListener) => () => void;
 };
+
+export const DRAW_TOOLS = [
+  { value: 'pen', label: 'Lápis' },
+  { value: 'eraser', label: 'Borracha' },
+  { value: 'fill', label: 'Lata de tinta' },
+  { value: 'line', label: 'Linha' },
+  { value: 'rectangle', label: 'Retângulo' },
+  { value: 'rectangleFilled', label: 'Retângulo preenchido' },
+  { value: 'circle', label: 'Círculo' },
+  { value: 'triangle', label: 'Triângulo' },
+] as const satisfies readonly { value: DrawTool; label: string }[];
 
 export const PALETTE = [
   '#000000',
@@ -40,6 +56,11 @@ export type GameCanvasViewProps = {
   canvasRef: RefObject<HTMLCanvasElement>;
   canDraw: boolean;
   drawerName: string | null;
+  drawerWord: string | null;
+  roundResult: ServerEventOf<'round.ended'> | null;
+  timerEndsAt: number | null;
+  timerTotalSeconds: number;
+  serverOffsetMs: number;
   tool: DrawTool;
   color: string;
   width: number;
@@ -47,6 +68,7 @@ export type GameCanvasViewProps = {
   canRedo: boolean;
   palette: readonly string[];
   widths: readonly { value: number; dot: number }[];
+  tools: typeof DRAW_TOOLS;
   onSelectTool: (tool: DrawTool) => void;
   onSelectColor: (color: string) => void;
   onSelectWidth: (width: number) => void;

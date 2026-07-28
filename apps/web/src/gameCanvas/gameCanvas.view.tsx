@@ -1,59 +1,68 @@
 import './gameCanvas.css';
 
+import { Countdown } from '../shared/components/countdown';
+import { Icon } from '../shared/components/icon';
 import type { GameCanvasViewProps } from './gameCanvas.types';
+
+function ToolGlyph({ tool }: { tool: GameCanvasViewProps['tool'] }) {
+  if (tool === 'pen') return <Icon name="pencil" />;
+  if (tool === 'eraser') return <Icon name="eraser" />;
+
+  const paths: Record<
+    Exclude<GameCanvasViewProps['tool'], 'pen' | 'eraser'>,
+    React.ReactNode
+  > = {
+    fill: (
+      <>
+        <path d="m7 3 7 7-6 6-7-7 6-6Z" />
+        <path d="m5 5 7 7" />
+        <path d="M15 14c1.4 1.7 2 2.7 2 3.5a2 2 0 0 1-4 0c0-.8.6-1.8 2-3.5Z" />
+      </>
+    ),
+    line: <path d="M3 17 17 3" />,
+    rectangle: <rect x="3" y="4" width="14" height="12" rx="1" />,
+    rectangleFilled: (
+      <rect className="game-canvas__glyph-fill" x="3" y="4" width="14" height="12" rx="1" />
+    ),
+    circle: <circle cx="10" cy="10" r="7" />,
+    triangle: <path d="m10 3 8 14H2L10 3Z" />,
+  };
+
+  return (
+    <span className="game-canvas__glyph" aria-hidden="true">
+      <svg viewBox="0 0 20 20">{paths[tool]}</svg>
+    </span>
+  );
+}
 
 export function GameCanvasView(props: GameCanvasViewProps) {
   return (
-    <section className="panel panel--tight game-canvas">
-      <h2 className="panel__title panel__title--orange">
-        <span>Quadro</span>
-        <span className="badge">
-          {props.canDraw
-            ? 'Você está desenhando!'
-            : props.drawerName
-              ? `${props.drawerName} está desenhando`
-              : 'Aguardando a rodada'}
-        </span>
-      </h2>
-
-      <div className="game-canvas__surface" ref={props.containerRef}>
-        <canvas
-          ref={props.canvasRef}
-          className={`game-canvas__canvas${props.canDraw ? ' game-canvas__canvas--live' : ''}`}
-          aria-label="Quadro de desenho compartilhado"
-          role="img"
-          onPointerDown={props.onPointerDown}
-          onPointerMove={props.onPointerMove}
-          onPointerUp={props.onPointerUp}
-          onPointerCancel={props.onPointerUp}
-          onPointerLeave={props.onPointerUp}
-        />
-      </div>
-
+    <div className="game-canvas-root">
       {props.canDraw ? (
-        <div className="game-canvas__tools">
-          <div className="game-canvas__group" role="group" aria-label="Ferramenta">
-            <button
-              type="button"
-              className={`button button--small${props.tool === 'pen' ? '' : ' button--ghost'}`}
-              aria-pressed={props.tool === 'pen'}
-              onClick={() => props.onSelectTool('pen')}
-            >
-              ✏️ Lápis
-            </button>
-            <button
-              type="button"
-              className={`button button--small${
-                props.tool === 'eraser' ? '' : ' button--ghost'
-              }`}
-              aria-pressed={props.tool === 'eraser'}
-              onClick={() => props.onSelectTool('eraser')}
-            >
-              🧽 Borracha
-            </button>
+        <aside className="game-canvas__tools" aria-label="Ferramentas de desenho">
+          <span className="game-canvas__tools-title">Ferramentas</span>
+
+          <div className="game-canvas__tool-grid" role="group" aria-label="Ferramenta">
+            {props.tools.map((drawingTool) => (
+              <button
+                key={drawingTool.value}
+                type="button"
+                className={`game-canvas__tool${
+                  props.tool === drawingTool.value ? ' game-canvas__tool--active' : ''
+                }`}
+                aria-label={drawingTool.label}
+                aria-pressed={props.tool === drawingTool.value}
+                title={drawingTool.label}
+                onClick={() => props.onSelectTool(drawingTool.value)}
+              >
+                <ToolGlyph tool={drawingTool.value} />
+              </button>
+            ))}
           </div>
 
-          <div className="game-canvas__group" role="group" aria-label="Cor do traço">
+          <div className="game-canvas__divider" />
+
+          <div className="game-canvas__palette" role="group" aria-label="Cor do desenho">
             {props.palette.map((paletteColor) => (
               <button
                 key={paletteColor}
@@ -69,7 +78,9 @@ export function GameCanvasView(props: GameCanvasViewProps) {
             ))}
           </div>
 
-          <div className="game-canvas__group" role="group" aria-label="Espessura do traço">
+          <div className="game-canvas__divider" />
+
+          <div className="game-canvas__widths" role="group" aria-label="Espessura do traço">
             {props.widths.map((widthOption) => (
               <button
                 key={widthOption.value}
@@ -86,33 +97,107 @@ export function GameCanvasView(props: GameCanvasViewProps) {
             ))}
           </div>
 
-          <div className="game-canvas__group">
+          <div className="game-canvas__divider" />
+
+          <div className="game-canvas__history">
             <button
               type="button"
-              className="button button--small button--ghost"
+              className="game-canvas__action"
+              aria-label="Desfazer"
+              title="Desfazer"
               disabled={!props.canUndo}
               onClick={props.onUndo}
             >
-              ↶ Desfazer
+              ↶
             </button>
             <button
               type="button"
-              className="button button--small button--ghost"
+              className="game-canvas__action"
+              aria-label="Refazer"
+              title="Refazer"
               disabled={!props.canRedo}
               onClick={props.onRedo}
             >
-              Refazer ↷
-            </button>
-            <button
-              type="button"
-              className="button button--small button--danger"
-              onClick={props.onClear}
-            >
-              Limpar
+              ↷
             </button>
           </div>
-        </div>
+
+          <button type="button" className="game-canvas__clear" onClick={props.onClear}>
+            Limpar
+          </button>
+        </aside>
       ) : null}
-    </section>
+
+      <section className="panel panel--tight game-canvas">
+        <h2 className="panel__title panel__title--orange">
+          <span>Quadro</span>
+          <span className="badge">
+            {props.roundResult
+              ? 'Intervalo'
+              : props.canDraw
+                ? 'Você está desenhando!'
+                : props.drawerName
+                  ? `${props.drawerName} está desenhando`
+                  : 'Aguardando a rodada'}
+          </span>
+        </h2>
+
+        <div className="game-canvas__workspace">
+          <div className="game-canvas__surface" ref={props.containerRef}>
+            <canvas
+              ref={props.canvasRef}
+              className={`game-canvas__canvas${props.canDraw ? ' game-canvas__canvas--live' : ''}`}
+              aria-label="Quadro de desenho compartilhado"
+              role="img"
+              onPointerDown={props.onPointerDown}
+              onPointerMove={props.onPointerMove}
+              onPointerUp={props.onPointerUp}
+              onPointerCancel={props.onPointerUp}
+              onPointerLeave={props.onPointerUp}
+            />
+
+            {props.canDraw && props.drawerWord ? (
+              <div
+                className="game-canvas__word-peek"
+                tabIndex={0}
+                aria-label={`Sua palavra: ${props.drawerWord}`}
+              >
+                <span>Sua palavra</span>
+                <strong>{props.drawerWord}</strong>
+              </div>
+            ) : null}
+
+            {props.roundResult ? (
+              <div className="game-canvas__result" role="status" aria-live="polite">
+                <div className="game-canvas__result-card">
+                  <span className="game-canvas__result-kicker">Intervalo</span>
+                  <span className="game-canvas__result-subtitle">A resposta era:</span>
+                  <strong className="game-canvas__result-word">{props.roundResult.word}</strong>
+                  <span className="game-canvas__result-summary">
+                    {props.roundResult.hits.length > 0
+                      ? `${props.roundResult.hits.length} ${
+                          props.roundResult.hits.length === 1
+                            ? 'jogador acertou'
+                            : 'jogadores acertaram'
+                        }`
+                      : 'Ninguém acertou desta vez'}
+                  </span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {props.timerEndsAt !== null ? (
+            <div className="game-canvas__timer" aria-label="Tempo restante">
+              <Countdown
+                endsAt={props.timerEndsAt}
+                serverOffsetMs={props.serverOffsetMs}
+                totalSeconds={props.timerTotalSeconds}
+              />
+            </div>
+          ) : null}
+        </div>
+      </section>
+    </div>
   );
 }

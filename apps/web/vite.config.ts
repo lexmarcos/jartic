@@ -8,6 +8,11 @@ export default defineConfig({
   envDir: '../..',
   server: {
     port: 5173,
+    fs: {
+      // Os ícones moram na raiz do monorepo; sem isso o dev server e o
+      // Vitest negam o import com "Denied ID".
+      allow: ['../..'],
+    },
   },
   test: {
     environment: 'jsdom',

@@ -8,7 +8,8 @@ export type ScoreboardProps = {
 
 export type ScoreboardRow = ScoreEntry & {
   isYou: boolean;
-  medal: string | null;
+  /** Tom da medalha (troféu) para o pódio; demais posições mostram o número. */
+  medalTone: 'gold' | 'silver' | 'bronze' | null;
 };
 
 export type ScoreboardViewProps = {

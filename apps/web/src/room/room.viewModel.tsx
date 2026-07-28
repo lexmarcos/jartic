@@ -1,4 +1,7 @@
+import { useEffect } from 'react';
+
 import { ConnectionBanner } from '../shared/components/connectionBanner';
+import { Toast, ToastViewport } from '../shared/components/toast';
 import { ContinueRoomModal } from '../continueRoomModal';
 import { GamePage } from '../game';
 import { LobbyPage } from '../lobby';
@@ -41,6 +44,12 @@ function RoomStageViewModel() {
   const model = useRoomStageModel();
   const { connection } = model;
 
+  useEffect(() => {
+    if (!connection.lastError) return;
+    const timer = window.setTimeout(connection.dismissError, 5_000);
+    return () => window.clearTimeout(timer);
+  }, [connection.lastError, connection.dismissError]);
+
   if (model.stage === 'closed') {
     return (
       <RoomClosedPage
@@ -52,14 +61,16 @@ function RoomStageViewModel() {
 
   return (
     <>
-      <div className="shell room-banner">
+      <ToastViewport>
         <ConnectionBanner status={connection.connection} />
         {connection.lastError ? (
-          <p className="notice notice--error" role="alert" onClick={connection.dismissError}>
-            {connection.lastError}
-          </p>
+          <Toast
+            message={connection.lastError}
+            tone="error"
+            onDismiss={connection.dismissError}
+          />
         ) : null}
-      </div>
+      </ToastViewport>
 
       {model.stage === 'loading' ? (
         <main className="shell">

@@ -2,7 +2,32 @@
   background: var(--color-chat);
   display: flex;
   flex-direction: column;
-  min-height: 260px;
+  min-height: 175px;
+}
+
+/* Duas colunas, como no Gartic: palpites à esquerda, registros à direita. */
+.game-chat__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(150px, 2fr);
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.game-chat__col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.game-chat__col-title {
+  margin: 0 0 3px;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--color-secondary-deep);
 }
 
 .game-chat__messages {
@@ -10,14 +35,18 @@
   margin: 0 0 8px;
   padding: 8px;
   flex: 1;
-  min-height: 180px;
-  max-height: 46vh;
+  min-height: 84px;
+  max-height: 25vh;
   overflow-y: auto;
   background: #fff;
   border: var(--border-sunken);
   border-radius: var(--radius-sm);
   font-size: 0.9rem;
   overflow-wrap: anywhere;
+}
+
+.game-chat__messages--records {
+  font-size: 0.8rem;
 }
 
 .game-chat__message {
@@ -98,4 +127,34 @@
 .game-chat__form {
   display: flex;
   gap: 6px;
+}
+
+/* Lápis dentro do campo, igual à caixa de resposta do Gartic. */
+.game-chat__input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.game-chat__input-wrap .icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.game-chat__input-wrap .input {
+  padding-left: 32px;
+}
+
+@media (max-width: 700px) {
+  .game-chat__columns {
+    grid-template-columns: 1fr;
+  }
+
+  .game-chat__messages--records {
+    max-height: 120px;
+  }
 }

@@ -1,5 +1,6 @@
 import './scoreboard.css';
 
+import { Icon } from '../shared/components/icon';
 import type { ScoreboardViewProps } from './scoreboard.types';
 
 export function ScoreboardView(props: ScoreboardViewProps) {
@@ -16,7 +17,16 @@ export function ScoreboardView(props: ScoreboardViewProps) {
               key={row.playerId}
               className={`scoreboard__row${row.isYou ? ' scoreboard__row--you' : ''}`}
             >
-              <span className="scoreboard__position">{row.medal ?? `${row.position}º`}</span>
+              <span className="scoreboard__position">
+                {row.medalTone ? (
+                  <Icon
+                    name="trophy"
+                    className={`scoreboard__medal scoreboard__medal--${row.medalTone}`}
+                  />
+                ) : (
+                  `${row.position}º`
+                )}
+              </span>
               <span className="scoreboard__name">{row.nickname}</span>
               <span className="scoreboard__score">{row.score}</span>
             </li>

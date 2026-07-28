@@ -1,6 +1,7 @@
 import './podium.css';
 
 import { Countdown } from '../shared/components/countdown';
+import { Icon } from '../shared/components/icon';
 import { Scoreboard } from '../scoreboard';
 import type { PodiumViewProps } from './podium.types';
 
@@ -12,8 +13,8 @@ export function PodiumView(props: PodiumViewProps) {
       <ol className="podium__steps">
         {props.steps.map((step) => (
           <li key={step.place} className={`podium__step ${step.heightClass}`}>
-            <span className="podium__medal" aria-hidden="true">
-              {step.medal}
+            <span className={`podium__medal podium__medal--${step.medalTone}`} aria-hidden="true">
+              <Icon name="trophy" />
             </span>
             <span className="podium__name">{step.entry ? step.entry.nickname : '—'}</span>
             <span className="podium__score">{step.entry ? `${step.entry.score} pts` : ''}</span>

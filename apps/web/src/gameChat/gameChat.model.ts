@@ -18,11 +18,13 @@ const FEEDBACK_BY_OUTCOME = {
 export function useGameChatModel(props: GameChatProps) {
   const [draft, setDraft] = useState('');
   const listRef = useRef<HTMLUListElement>(null);
+  const recordsRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
-    const list = listRef.current;
-    if (list) {
-      list.scrollTop = list.scrollHeight;
+    for (const list of [listRef.current, recordsRef.current]) {
+      if (list) {
+        list.scrollTop = list.scrollHeight;
+      }
     }
   }, [props.messages.length]);
 
@@ -33,6 +35,17 @@ export function useGameChatModel(props: GameChatProps) {
         isOwn: message.authorId !== null && message.authorId === props.currentPlayerId,
       })),
     [props.messages, props.currentPlayerId],
+  );
+
+  /* Coluna "Palpites": conversa e tentativas. Coluna "Registros": entradas,
+   * saídas e avisos do sistema — separados como no Gartic. */
+  const guessRows = useMemo(
+    () => rows.filter((row) => row.kind === 'player' || row.kind === 'correct' || row.kind === 'close'),
+    [rows],
+  );
+  const recordRows = useMemo(
+    () => rows.filter((row) => row.kind === 'system' || row.kind === 'join' || row.kind === 'leave'),
+    [rows],
   );
 
   const handleSubmit = useCallback(() => {
@@ -60,11 +73,13 @@ export function useGameChatModel(props: GameChatProps) {
       : feedback;
 
   return {
-    rows,
+    guessRows,
+    recordRows,
     draft,
     placeholder,
     feedback: feedbackWithPoints,
     listRef,
+    recordsRef,
     setDraft,
     handleSubmit,
   };

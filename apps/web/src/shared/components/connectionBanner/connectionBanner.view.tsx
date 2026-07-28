@@ -1,4 +1,5 @@
 import type { ConnectionStatus } from '../../../services/roomConnection/roomConnection.types';
+import { Toast } from '../toast';
 
 export type ConnectionBannerProps = {
   status: ConnectionStatus;
@@ -15,9 +16,5 @@ export function ConnectionBannerView(props: ConnectionBannerProps) {
   const message = MESSAGES[props.status];
   if (!message) return null;
 
-  return (
-    <p className="notice notice--info" role="status">
-      {message}
-    </p>
-  );
+  return <Toast message={message} />;
 }

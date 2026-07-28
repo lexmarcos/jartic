@@ -9,6 +9,20 @@ const CHUNK_SIZE = 20;
 const FLUSH_INTERVAL_MS = 60;
 /** Distância mínima (em coordenadas normalizadas) para registrar um ponto. */
 const MIN_DISTANCE = 0.002;
+/** Altura 10% maior que a proporção compacta anterior. */
+const CANVAS_HEIGHT_RATIO = (9 / 16) * 0.75 * 1.1;
+
+function isFreehandTool(tool: DrawTool): boolean {
+  return tool === 'pen' || tool === 'eraser';
+}
+
+function hexToRgb(color: string): [number, number, number] {
+  return [
+    Number.parseInt(color.slice(1, 3), 16),
+    Number.parseInt(color.slice(3, 5), 16),
+    Number.parseInt(color.slice(5, 7), 16),
+  ];
+}
 
 function newStrokeId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -25,6 +39,7 @@ function newStrokeId(): string {
  * nenhum ponto passa pelo estado do React.
  */
 export function useGameCanvasModel(props: GameCanvasProps) {
+  const { canDraw, send, subscribeToDrawing } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const contextRef = useRef<CanvasRenderingContext2D | null>(null);
@@ -56,8 +71,87 @@ export function useGameCanvasModel(props: GameCanvasProps) {
     context.lineJoin = 'round';
     context.lineWidth = Math.max(1, (stroke.width / 900) * canvasWidth);
     context.strokeStyle = stroke.color;
+    context.fillStyle = stroke.color;
     context.globalCompositeOperation =
       stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
+  }, []);
+
+  const floodFill = useCallback((point: Point, color: string) => {
+    const canvas = canvasRef.current;
+    const context = contextRef.current;
+    if (!canvas || !context) return;
+
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const { data, width: imageWidth, height: imageHeight } = image;
+    const startX = Math.min(imageWidth - 1, Math.max(0, Math.floor(point.x * imageWidth)));
+    const startY = Math.min(imageHeight - 1, Math.max(0, Math.floor(point.y * imageHeight)));
+    const startIndex = (startY * imageWidth + startX) * 4;
+    const target: [number, number, number, number] = [
+      data[startIndex],
+      data[startIndex + 1],
+      data[startIndex + 2],
+      data[startIndex + 3],
+    ];
+    const [red, green, blue] = hexToRgb(color);
+
+    if (target[0] === red && target[1] === green && target[2] === blue && target[3] === 255) {
+      return;
+    }
+
+    const matchesTarget = (pixelIndex: number) =>
+      data[pixelIndex] === target[0] &&
+      data[pixelIndex + 1] === target[1] &&
+      data[pixelIndex + 2] === target[2] &&
+      data[pixelIndex + 3] === target[3];
+
+    // Preenchimento scanline: usa pouca memória mesmo em telas retina grandes.
+    const stack: Array<[number, number]> = [[startX, startY]];
+    while (stack.length > 0) {
+      const next = stack.pop();
+      if (!next) break;
+      const [seedX, seedY] = next;
+      let y = seedY;
+      let pixelIndex = (y * imageWidth + seedX) * 4;
+
+      while (y >= 0 && matchesTarget(pixelIndex)) {
+        y -= 1;
+        pixelIndex -= imageWidth * 4;
+      }
+      y += 1;
+      pixelIndex += imageWidth * 4;
+
+      let reachesLeft = false;
+      let reachesRight = false;
+      while (y < imageHeight && matchesTarget(pixelIndex)) {
+        data[pixelIndex] = red;
+        data[pixelIndex + 1] = green;
+        data[pixelIndex + 2] = blue;
+        data[pixelIndex + 3] = 255;
+
+        if (seedX > 0) {
+          if (matchesTarget(pixelIndex - 4)) {
+            if (!reachesLeft) stack.push([seedX - 1, y]);
+            reachesLeft = true;
+          } else {
+            reachesLeft = false;
+          }
+        }
+
+        if (seedX < imageWidth - 1) {
+          if (matchesTarget(pixelIndex + 4)) {
+            if (!reachesRight) stack.push([seedX + 1, y]);
+            reachesRight = true;
+          } else {
+            reachesRight = false;
+          }
+        }
+
+        y += 1;
+        pixelIndex += imageWidth * 4;
+      }
+    }
+
+    context.putImageData(image, 0, 0);
   }, []);
 
   const drawSegment = useCallback(
@@ -82,21 +176,67 @@ export function useGameCanvasModel(props: GameCanvasProps) {
       if (!context || stroke.points.length === 0) return;
       const { width: canvasWidth, height } = sizeRef.current;
 
+      if (stroke.tool === 'fill') {
+        floodFill(stroke.points[0], stroke.color);
+        return;
+      }
+
       applyStyle(context, stroke);
+      const start = stroke.points[0];
+      const end = stroke.points[stroke.points.length - 1];
+      const startX = start.x * canvasWidth;
+      const startY = start.y * height;
+      const endX = end.x * canvasWidth;
+      const endY = end.y * height;
+
       context.beginPath();
-      context.moveTo(stroke.points[0].x * canvasWidth, stroke.points[0].y * height);
-      if (stroke.points.length === 1) {
-        // Um toque isolado vira um ponto visível.
-        context.lineTo(stroke.points[0].x * canvasWidth + 0.01, stroke.points[0].y * height);
+      if (isFreehandTool(stroke.tool)) {
+        context.moveTo(startX, startY);
+        if (stroke.points.length === 1) {
+          // Um toque isolado vira um ponto visível.
+          context.lineTo(startX + 0.01, startY);
+        } else {
+          for (const point of stroke.points.slice(1)) {
+            context.lineTo(point.x * canvasWidth, point.y * height);
+          }
+        }
+        context.stroke();
+      } else if (stroke.tool === 'line') {
+        context.moveTo(startX, startY);
+        context.lineTo(endX, endY);
+        context.stroke();
       } else {
-        for (const point of stroke.points.slice(1)) {
-          context.lineTo(point.x * canvasWidth, point.y * height);
+        const left = Math.min(startX, endX);
+        const top = Math.min(startY, endY);
+        const shapeWidth = Math.abs(endX - startX);
+        const shapeHeight = Math.abs(endY - startY);
+
+        if (stroke.tool === 'rectangle') {
+          context.strokeRect(left, top, shapeWidth, shapeHeight);
+        } else if (stroke.tool === 'rectangleFilled') {
+          context.fillRect(left, top, shapeWidth, shapeHeight);
+        } else if (stroke.tool === 'circle') {
+          context.ellipse(
+            left + shapeWidth / 2,
+            top + shapeHeight / 2,
+            Math.max(0.01, shapeWidth / 2),
+            Math.max(0.01, shapeHeight / 2),
+            0,
+            0,
+            Math.PI * 2,
+          );
+          context.stroke();
+        } else if (stroke.tool === 'triangle') {
+          context.moveTo(left + shapeWidth / 2, top);
+          context.lineTo(left + shapeWidth, top + shapeHeight);
+          context.lineTo(left, top + shapeHeight);
+          context.closePath();
+          context.stroke();
         }
       }
-      context.stroke();
       context.globalCompositeOperation = 'source-over';
     },
-    [applyStyle],
+    [applyStyle, floodFill],
   );
 
   const redrawAll = useCallback(() => {
@@ -120,9 +260,8 @@ export function useGameCanvasModel(props: GameCanvasProps) {
     if (!canvas || !container) return;
 
     const resize = () => {
-      const rect = container.getBoundingClientRect();
-      const cssWidth = Math.max(1, Math.round(rect.width));
-      const cssHeight = Math.max(1, Math.round(cssWidth * 0.62));
+      const cssWidth = Math.max(1, Math.round(container.clientWidth));
+      const cssHeight = Math.max(1, Math.round(cssWidth * CANVAS_HEIGHT_RATIO));
       const ratio = window.devicePixelRatio || 1;
 
       canvas.width = cssWidth * ratio;
@@ -148,7 +287,7 @@ export function useGameCanvasModel(props: GameCanvasProps) {
   // ------------------------------------------------- eventos remotos
 
   useEffect(() => {
-    return props.subscribeToDrawing((event) => {
+    return subscribeToDrawing((event) => {
       switch (event.type) {
         case 'draw.reset': {
           strokesRef.current = event.strokes.map((stroke) => ({ ...stroke }));
@@ -164,11 +303,16 @@ export function useGameCanvasModel(props: GameCanvasProps) {
             (stroke) => stroke.strokeId === event.strokeId,
           );
           if (existing) {
-            let previous = existing.points[existing.points.length - 1];
-            for (const point of event.points) {
-              if (previous) drawSegment(existing, previous, point);
-              existing.points.push(point);
-              previous = point;
+            if (isFreehandTool(existing.tool)) {
+              let previous = existing.points[existing.points.length - 1];
+              for (const point of event.points) {
+                if (previous) drawSegment(existing, previous, point);
+                existing.points.push(point);
+                previous = point;
+              }
+            } else {
+              existing.points.push(...event.points);
+              redrawAll();
             }
           } else {
             const stroke: Stroke = {
@@ -197,15 +341,31 @@ export function useGameCanvasModel(props: GameCanvasProps) {
         }
       }
     });
-  }, [props, drawSegment, drawStroke, redrawAll]);
+  }, [subscribeToDrawing, drawSegment, drawStroke, redrawAll]);
 
   // ------------------------------------------------- envio em lotes
+
+  const sendStroke = useCallback(
+    (stroke: Stroke) => {
+      for (let index = 0; index < stroke.points.length; index += CHUNK_SIZE) {
+        send({
+          type: 'draw.stroke',
+          strokeId: stroke.strokeId,
+          color: stroke.color,
+          width: stroke.width,
+          tool: stroke.tool,
+          points: stroke.points.slice(index, index + CHUNK_SIZE),
+        });
+      }
+    },
+    [send],
+  );
 
   const flush = useCallback(() => {
     const live = liveRef.current;
     if (!live || live.pending.length === 0) return;
 
-    props.send({
+    send({
       type: 'draw.stroke',
       strokeId: live.stroke.strokeId,
       color: live.stroke.color,
@@ -214,7 +374,7 @@ export function useGameCanvasModel(props: GameCanvasProps) {
       points: live.pending,
     });
     live.pending = [];
-  }, [props]);
+  }, [send]);
 
   useEffect(() => {
     flushTimerRef.current = window.setInterval(flush, FLUSH_INTERVAL_MS);
@@ -237,8 +397,7 @@ export function useGameCanvasModel(props: GameCanvasProps) {
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
-      if (!props.canDraw) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
+      if (!canDraw) return;
 
       const point = toNormalized(event);
       const stroke: Stroke = {
@@ -249,91 +408,107 @@ export function useGameCanvasModel(props: GameCanvasProps) {
         points: [point],
       };
       strokesRef.current.push(stroke);
-      liveRef.current = { stroke, pending: [point] };
+
+      if (stroke.tool === 'fill') {
+        drawStroke(stroke);
+        sendStroke(stroke);
+        redoRef.current = [];
+        setCanRedo(false);
+        setCanUndo(true);
+        return;
+      }
+
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (!isFreehandTool(stroke.tool)) {
+        stroke.points.push(point);
+      }
+      liveRef.current = {
+        stroke,
+        pending: isFreehandTool(stroke.tool) ? [point] : [],
+      };
       drawStroke(stroke);
     },
-    [props.canDraw, toNormalized, drawStroke],
+    [canDraw, toNormalized, drawStroke, sendStroke],
   );
 
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       const live = liveRef.current;
-      if (!props.canDraw || !live) return;
+      if (!canDraw || !live) return;
 
       const point = toNormalized(event);
       const last = live.stroke.points[live.stroke.points.length - 1];
       if (last && Math.hypot(point.x - last.x, point.y - last.y) < MIN_DISTANCE) return;
 
-      drawSegment(live.stroke, last, point);
-      live.stroke.points.push(point);
-      live.pending.push(point);
-
-      if (live.pending.length >= CHUNK_SIZE) flush();
+      if (isFreehandTool(live.stroke.tool)) {
+        drawSegment(live.stroke, last, point);
+        live.stroke.points.push(point);
+        live.pending.push(point);
+        if (live.pending.length >= CHUNK_SIZE) flush();
+      } else {
+        live.stroke.points[1] = point;
+        redrawAll();
+      }
     },
-    [props.canDraw, toNormalized, drawSegment, flush],
+    [canDraw, toNormalized, drawSegment, flush, redrawAll],
   );
 
   const handlePointerUp = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
-      if (!liveRef.current) return;
+      const live = liveRef.current;
+      if (!live) return;
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
-      flush();
+      if (isFreehandTool(live.stroke.tool)) {
+        flush();
+      } else {
+        sendStroke(live.stroke);
+      }
       liveRef.current = null;
       redoRef.current = [];
       setCanRedo(false);
       setCanUndo(strokesRef.current.length > 0);
     },
-    [flush],
+    [flush, sendStroke],
   );
 
   // ------------------------------------------------- ações da barra
 
   const handleUndo = useCallback(() => {
-    if (!props.canDraw) return;
+    if (!canDraw) return;
     const stroke = strokesRef.current.pop();
     if (!stroke) return;
 
     redoRef.current.push(stroke);
-    props.send({ type: 'draw.undo', strokeId: stroke.strokeId });
+    send({ type: 'draw.undo', strokeId: stroke.strokeId });
     redrawAll();
     setCanUndo(strokesRef.current.length > 0);
     setCanRedo(true);
-  }, [props, redrawAll]);
+  }, [canDraw, send, redrawAll]);
 
   const handleRedo = useCallback(() => {
-    if (!props.canDraw) return;
+    if (!canDraw) return;
     const stroke = redoRef.current.pop();
     if (!stroke) return;
 
     strokesRef.current.push(stroke);
-    // Reenvia em lotes para respeitar o limite de pontos por evento.
-    for (let index = 0; index < stroke.points.length; index += CHUNK_SIZE) {
-      props.send({
-        type: 'draw.stroke',
-        strokeId: stroke.strokeId,
-        color: stroke.color,
-        width: stroke.width,
-        tool: stroke.tool,
-        points: stroke.points.slice(index, index + CHUNK_SIZE),
-      });
-    }
+    sendStroke(stroke);
     redrawAll();
     setCanUndo(true);
     setCanRedo(redoRef.current.length > 0);
-  }, [props, redrawAll]);
+  }, [canDraw, redrawAll, sendStroke]);
 
   const handleClear = useCallback(() => {
-    if (!props.canDraw) return;
+    if (!canDraw) return;
     strokesRef.current = [];
     redoRef.current = [];
     liveRef.current = null;
-    props.send({ type: 'draw.clear' });
+    send({ type: 'draw.clear' });
     redrawAll();
     setCanUndo(false);
     setCanRedo(false);
-  }, [props, redrawAll]);
+  }, [canDraw, send, redrawAll]);
 
   return {
     containerRef,

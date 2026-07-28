@@ -15,7 +15,7 @@ export type PodiumProps = {
 export type PodiumStep = {
   entry: ScoreEntry | null;
   place: 1 | 2 | 3;
-  medal: string;
+  medalTone: 'gold' | 'silver' | 'bronze';
   heightClass: string;
 };
 

@@ -8,17 +8,17 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 320px;
+  gap: 6px;
+  max-height: 560px;
   overflow-y: auto;
 }
 
 .player-list__item {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: 8px;
+  padding: 6px 8px;
   background: #fff;
   border: 2px solid var(--color-ink);
   border-radius: var(--radius-sm);
@@ -28,14 +28,53 @@
   opacity: 0.55;
 }
 
+/* Avatar redondo com a inicial, à moda dos joguinhos de portal. */
+.player-list__avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  font-family: var(--font-display);
+  font-weight: bold;
+  font-size: 1.15rem;
+  color: #fff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+  border: 3px solid var(--color-ink);
+  border-radius: 50%;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* Marcas (líder, desenhando, acertou) penduradas no canto do avatar. */
 .player-list__marks {
-  min-width: 20px;
-  font-size: 0.9rem;
-  letter-spacing: -1px;
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  display: flex;
+  gap: 2px;
+}
+
+.player-list__marks .icon {
+  width: 15px;
+  height: 15px;
+  padding: 1px;
+  color: var(--color-ink);
+  background: var(--color-highlight);
+  border: 2px solid var(--color-ink);
+  border-radius: 50%;
+}
+
+.player-list__info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .player-list__name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   font-weight: bold;
@@ -45,5 +84,6 @@
 .player-list__score {
   font-family: var(--font-mono);
   font-weight: bold;
+  font-size: 0.8rem;
   color: var(--color-secondary-dark);
 }

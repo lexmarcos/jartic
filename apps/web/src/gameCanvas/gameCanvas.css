@@ -1,9 +1,193 @@
+.game-canvas-root {
+  display: contents;
+}
+
 .game-canvas {
+  padding-bottom: 6px;
   background: var(--color-panel-alt);
 }
 
-.game-canvas__surface {
+.game-canvas__workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 4px;
+  align-items: stretch;
+}
+
+/* Coluna independente entre os jogadores e o quadro, como no Gartic. */
+.game-canvas__tools {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 7px;
+  padding: 8px;
+  color: var(--color-ink);
+  background: #fff;
+  border: 3px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-window-sm);
+}
+
+.game-canvas__tools-title {
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: bold;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--color-muted);
+}
+
+.game-canvas__tool-grid,
+.game-canvas__palette,
+.game-canvas__widths,
+.game-canvas__history {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.game-canvas__tool,
+.game-canvas__action {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: 39px;
+  padding: 6px;
+  color: var(--color-ink);
+  background: #f2f5ff;
+  border: 2px solid var(--color-ink);
+  border-radius: 5px;
+  box-shadow: 2px 2px 0 rgba(6, 17, 55, 0.3);
+  cursor: pointer;
+}
+
+.game-canvas__tool:hover,
+.game-canvas__action:hover:not(:disabled) {
+  background: #dcecff;
+}
+
+.game-canvas__tool:active,
+.game-canvas__action:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+.game-canvas__tool--active {
+  color: #fff;
+  background: var(--color-secondary-dark);
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    2px 2px 0 rgba(6, 17, 55, 0.3);
+}
+
+.game-canvas__tool .icon,
+.game-canvas__glyph {
+  width: 23px;
+  height: 23px;
+}
+
+.game-canvas__glyph {
+  display: block;
+}
+
+.game-canvas__glyph svg {
+  display: block;
   width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.game-canvas__glyph .game-canvas__glyph-fill {
+  fill: currentColor;
+}
+
+.game-canvas__divider {
+  height: 1px;
+  background: #d7dced;
+}
+
+.game-canvas__palette {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.game-canvas__swatch {
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid var(--color-ink);
+  border-radius: 4px;
+  box-shadow: 1px 1px 0 rgba(6, 17, 55, 0.35);
+  cursor: pointer;
+}
+
+.game-canvas__swatch--active {
+  outline: 3px solid var(--color-highlight);
+  outline-offset: 1px;
+  transform: translateY(-1px);
+}
+
+.game-canvas__width {
+  display: grid;
+  place-items: center;
+  height: 29px;
+  padding: 0;
+  background: #f1f3fb;
+  border: 2px solid var(--color-ink);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.game-canvas__width span {
+  display: block;
+  background: var(--color-ink);
+  border-radius: 50%;
+}
+
+.game-canvas__width--active {
+  background: var(--color-highlight);
+}
+
+.game-canvas__action {
+  height: 30px;
+  padding: 0;
+  font-family: var(--font-display);
+  font-weight: bold;
+  font-size: 1.2rem;
+}
+
+.game-canvas__action:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+.game-canvas__clear {
+  width: 100%;
+  margin-top: auto;
+  padding: 6px 4px;
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: bold;
+  color: #fff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.4);
+  background: linear-gradient(180deg, var(--color-danger-dark), var(--color-danger-deep));
+  border: 2px solid var(--color-ink);
+  border-radius: 5px;
+  box-shadow: 2px 2px 0 rgba(6, 17, 55, 0.4);
+  cursor: pointer;
+}
+
+.game-canvas__surface {
+  position: relative;
+  width: 100%;
+  min-width: 0;
   background: #fff;
   border: 3px solid var(--color-ink);
   border-radius: var(--radius-sm);
@@ -16,6 +200,7 @@
 .game-canvas__canvas {
   display: block;
   width: 100%;
+  height: 100%;
   background: #fff;
   touch-action: none;
   cursor: not-allowed;
@@ -25,56 +210,227 @@
   cursor: crosshair;
 }
 
-.game-canvas__tools {
+.game-canvas__word-peek {
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  z-index: 2;
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 8px;
-  background: #fff;
-  border: 3px solid var(--color-ink);
-  border-radius: var(--radius-sm);
-}
-
-.game-canvas__group {
-  display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
+  width: min(430px, calc(100% - 32px));
+  min-height: 47px;
+  padding: 7px 18px 8px;
+  color: #fff;
+  text-align: center;
+  background: rgba(11, 29, 82, 0.5);
+  border: 2px solid rgba(255, 255, 255, 0.38);
+  border-top: 0;
+  border-radius: 0 0 9px 9px;
+  box-shadow: 0 4px 0 rgba(6, 17, 55, 0.16);
+  transform: translateX(-50%);
+  cursor: help;
+  transition:
+    background 140ms ease-out,
+    box-shadow 140ms ease-out;
 }
 
-.game-canvas__swatch {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 3px solid var(--color-ink);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+.game-canvas__word-peek span {
+  font-family: var(--font-display);
+  font-size: 0.58rem;
+  font-weight: bold;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  opacity: 0.72;
 }
 
-.game-canvas__swatch--active {
-  outline: 3px solid var(--color-highlight);
-  outline-offset: 1px;
-  transform: translateY(-2px);
+.game-canvas__word-peek strong {
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: clamp(0.9rem, 2vw, 1.15rem);
+  line-height: 1.2;
+  letter-spacing: 3px;
+  opacity: 0.16;
+  filter: blur(5px);
+  overflow-wrap: anywhere;
+  transition:
+    opacity 140ms ease-out,
+    filter 140ms ease-out;
 }
 
-.game-canvas__width {
+.game-canvas__word-peek:hover,
+.game-canvas__word-peek:focus-visible {
+  background: rgba(11, 29, 82, 0.88);
+  box-shadow: 0 5px 0 rgba(6, 17, 55, 0.28);
+}
+
+.game-canvas__word-peek:hover strong,
+.game-canvas__word-peek:focus-visible strong {
+  opacity: 1;
+  filter: blur(0);
+}
+
+.game-canvas__timer {
+  grid-column: 1;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.game-canvas__timer .countdown {
+  min-width: 0;
+  gap: 0;
+}
+
+.game-canvas__timer .countdown__readout {
+  display: none;
+}
+
+.game-canvas__timer .countdown__track {
+  height: 8px;
+  border-width: 2px;
+}
+
+/* A revelação ocupa o próprio quadro, como a tela de intervalo do Gartic. */
+.game-canvas__result {
+  position: absolute;
+  inset: 0;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 30px;
-  background: #f1f3fb;
+  padding: 28px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(2px);
+}
+
+.game-canvas__result-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(440px, 90%);
+  padding: clamp(22px, 5vw, 42px);
+  text-align: center;
+  background: radial-gradient(circle at 50% 0, #fff 0 28%, transparent 55%), #fff6e0;
   border: 3px solid var(--color-ink);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+  border-radius: 18px;
+  box-shadow: 8px 8px 0 rgba(6, 17, 55, 0.24);
 }
 
-.game-canvas__width span {
-  display: block;
-  background: var(--color-ink);
-  border-radius: 50%;
+.game-canvas__result-kicker {
+  font-family: var(--font-display);
+  font-size: clamp(1.4rem, 4vw, 2.2rem);
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--color-highlight);
+  text-shadow:
+    2px 2px 0 var(--color-ink),
+    -1px -1px 0 var(--color-ink),
+    1px -1px 0 var(--color-ink),
+    -1px 1px 0 var(--color-ink);
 }
 
-.game-canvas__width--active {
-  background: var(--color-highlight);
+.game-canvas__result-subtitle {
+  margin-top: 22px;
+  color: var(--color-muted);
+  font-weight: bold;
+}
+
+.game-canvas__result-word {
+  max-width: 100%;
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 5vw, 3.1rem);
+  line-height: 1.05;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.game-canvas__result-summary {
+  margin-top: 18px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: bold;
+  color: var(--color-success-deep);
+  background: #eaffd2;
+  border-radius: 999px;
+}
+
+@media (max-width: 760px) {
+  .game-canvas__tools {
+    display: grid;
+    grid-template-columns: auto auto auto auto 1fr auto;
+    align-items: center;
+  }
+
+  .game-canvas__tools-title,
+  .game-canvas__divider {
+    display: none;
+  }
+
+  .game-canvas__tool-grid {
+    grid-template-columns: repeat(4, 36px);
+  }
+
+  .game-canvas__palette {
+    grid-template-columns: repeat(6, 22px);
+  }
+
+  .game-canvas__widths {
+    grid-template-columns: repeat(5, 28px);
+  }
+
+  .game-canvas__clear {
+    margin-top: 0;
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  .game-canvas__tools {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .game-canvas__tool-grid,
+  .game-canvas__palette,
+  .game-canvas__widths,
+  .game-canvas__history {
+    display: flex;
+    flex: none;
+  }
+
+  .game-canvas__tool {
+    width: 38px;
+  }
+
+  .game-canvas__swatch {
+    width: 24px;
+    height: 24px;
+  }
+
+  .game-canvas__width {
+    width: 28px;
+  }
+
+  .game-canvas__action {
+    width: 30px;
+  }
+
+  .game-canvas__clear {
+    width: auto;
+    flex: none;
+  }
+
+  .game-canvas__result {
+    padding: 14px;
+  }
+
+  .game-canvas__result-card {
+    padding: 16px;
+  }
+
+  .game-canvas__result-subtitle {
+    margin-top: 12px;
+  }
 }
