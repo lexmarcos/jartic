@@ -1,0 +1,42 @@
+.scoreboard {
+  background: var(--color-scoreboard);
+}
+
+.scoreboard__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scoreboard__row {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #fff;
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+}
+
+.scoreboard__row--you {
+  background: var(--color-highlight);
+}
+
+.scoreboard__position {
+  font-weight: bold;
+  text-align: center;
+}
+
+.scoreboard__name {
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+.scoreboard__score {
+  font-family: var(--font-mono);
+  font-weight: bold;
+}

@@ -1,0 +1,41 @@
+.create-room__hero {
+  padding: 12px;
+  margin-bottom: 14px;
+  background: var(--color-panel-alt);
+  border: 3px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+}
+
+.create-room__theme {
+  font-size: 1.05rem;
+}
+
+.create-room__suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.create-room__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  /* Rótulos de alturas diferentes não podem desalinhar os inputs. */
+  align-items: end;
+}
+
+.create-room__switches {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 10px 12px;
+  background: #fff;
+  border: 3px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+}
+
+.create-room__actions {
+  margin-top: 6px;
+}

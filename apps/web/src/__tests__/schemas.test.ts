@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+
+import { createRoomSchema, roomNameFor } from '../createRoom/createRoom.schema';
+import { newThemeSchema } from '../continueRoomModal/continueRoomModal.schema';
+import { chatInputSchema } from '../gameChat/gameChat.schema';
+import { nicknameSchema } from '../home/home.schema';
+import { parseServerEvent } from '../services/protocol/events';
+
+describe('schemas de entrada', () => {
+  it('aceita apelidos válidos e recusa os curtos demais', () => {
+    expect(nicknameSchema.safeParse('Suel').success).toBe(true);
+    expect(nicknameSchema.safeParse('  Suel  ').data).toBe('Suel');
+    expect(nicknameSchema.safeParse('a').success).toBe(false);
+    expect(nicknameSchema.safeParse('a'.repeat(19)).success).toBe(false);
+  });
+
+  it('exige um tema na criação da sala', () => {
+    const base = {
+      nickname: 'Suel',
+      theme: 'Bosses de Dark Souls 2',
+      maxPlayers: 8,
+      cycles: 2,
+      roundDurationSeconds: 90,
+      isPublic: true,
+      allowJoinInProgress: false,
+      language: 'pt-BR' as const,
+    };
+
+    expect(createRoomSchema.safeParse(base).success).toBe(true);
+    expect(createRoomSchema.safeParse({ ...base, theme: '  ' }).success).toBe(false);
+    expect(createRoomSchema.safeParse({ ...base, nickname: 'a' }).success).toBe(false);
+  });
+
+  it('deriva o nome da sala a partir do apelido', () => {
+    expect(roomNameFor('  Suelzito ')).toBe('Sala do Suelzito');
+  });
+
+  it('mantém a duração da rodada dentro dos limites do servidor', () => {
+    const base = {
+      nickname: 'Suel',
+      theme: 'Animais',
+      maxPlayers: 8,
+      cycles: 2,
+      isPublic: true,
+      allowJoinInProgress: false,
+      language: 'pt-BR' as const,
+    };
+
+    expect(createRoomSchema.safeParse({ ...base, roundDurationSeconds: 10 }).success).toBe(
+      false,
+    );
+    expect(createRoomSchema.safeParse({ ...base, roundDurationSeconds: 240 }).success).toBe(
+      false,
+    );
+    expect(createRoomSchema.safeParse({ ...base, roundDurationSeconds: 90 }).success).toBe(
+      true,
+    );
+  });
+
+  it('valida o tema novo do modal de continuação', () => {
+    expect(newThemeSchema.safeParse('Filmes de terror').success).toBe(true);
+    expect(newThemeSchema.safeParse('  ').success).toBe(false);
+  });
+
+  it('limita o tamanho das mensagens de chat', () => {
+    expect(chatInputSchema.safeParse('oi').success).toBe(true);
+    expect(chatInputSchema.safeParse('   ').success).toBe(false);
+    expect(chatInputSchema.safeParse('x'.repeat(201)).success).toBe(false);
+  });
+});
+
+describe('protocolo do servidor', () => {
+  it('decodifica um evento conhecido', () => {
+    const event = parseServerEvent(
+      JSON.stringify({
+        type: 'chat.message',
+        eventId: 'e1',
+        timestamp: 1,
+        roomId: 'ABC123',
+        message: {
+          id: 'm1',
+          kind: 'system',
+          authorId: null,
+          authorName: null,
+          text: 'Olá',
+        },
+      }),
+    );
+
+    expect(event?.type).toBe('chat.message');
+  });
+
+  it('descarta payloads inválidos em vez de quebrar', () => {
+    expect(parseServerEvent('não é json')).toBeNull();
+    expect(parseServerEvent(JSON.stringify({ type: 'inexistente' }))).toBeNull();
+    expect(
+      parseServerEvent(JSON.stringify({ type: 'chat.message', eventId: 'e', timestamp: 1 })),
+    ).toBeNull();
+  });
+});

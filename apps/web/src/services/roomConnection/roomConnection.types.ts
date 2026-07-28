@@ -1,0 +1,53 @@
+import type {
+  ChatMessage,
+  ClientEvent,
+  GuessOutcome,
+  RoomSnapshot,
+  ServerEvent,
+  ServerEventOf,
+} from '../protocol/events';
+
+export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
+
+export type GuessFeedback = {
+  outcome: GuessOutcome;
+  points: number;
+  at: number;
+};
+
+/** Estado derivado exclusivamente dos eventos oficiais do servidor. */
+export type RoomState = {
+  connection: ConnectionStatus;
+  snapshot: RoomSnapshot | null;
+  chat: ChatMessage[];
+  secretWord: string | null;
+  guessFeedback: GuessFeedback | null;
+  roundResult: ServerEventOf<'round.ended'> | null;
+  gameResult: ServerEventOf<'game.ended'> | null;
+  closed: ServerEventOf<'room.closed'> | null;
+  lastError: string | null;
+  /** `serverTime - Date.now()` no momento do último evento com relógio. */
+  serverOffsetMs: number;
+  processedEventIds: string[];
+};
+
+export type RoomAction =
+  | { type: 'connection'; status: ConnectionStatus }
+  | { type: 'server-event'; event: ServerEvent }
+  | { type: 'dismiss-error' };
+
+/** Eventos de desenho entregues fora do reducer, direto ao canvas. */
+export type DrawingEvent =
+  | ServerEventOf<'draw.stroke'>
+  | ServerEventOf<'draw.clear'>
+  | ServerEventOf<'draw.undo'>
+  | { type: 'draw.reset'; strokes: RoomSnapshot['strokes'] };
+
+export type DrawingListener = (event: DrawingEvent) => void;
+
+export type RoomConnection = RoomState & {
+  roomId: string;
+  send: (event: ClientEvent) => void;
+  subscribeToDrawing: (listener: DrawingListener) => () => void;
+  dismissError: () => void;
+};

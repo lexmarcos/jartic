@@ -1,0 +1,96 @@
+import { useCallback, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+
+import { createRoom } from '../services/api/rooms';
+import { ApiError } from '../services/http/client';
+import { loadNickname, saveNickname, saveSession } from '../services/session';
+import {
+  createRoomSchema,
+  defaultCreateRoomForm,
+  roomNameFor,
+  type CreateRoomErrors,
+  type CreateRoomFormInput,
+} from './createRoom.schema';
+
+export const THEME_SUGGESTIONS = [
+  'Bosses de Dark Souls 2',
+  'Personagens de desenhos dos anos 90',
+  'Animais brasileiros',
+  'Filmes de terror',
+  'Jogadores históricos do Flamengo',
+  'Objetos encontrados em uma cozinha',
+];
+
+/** Regras do formulário de criação de sala. */
+export function useCreateRoomModel() {
+  const navigate = useNavigate();
+
+  const [form, setForm] = useState<CreateRoomFormInput>(() => ({
+    ...defaultCreateRoomForm,
+    nickname: loadNickname(),
+  }));
+  const [errors, setErrors] = useState<CreateRoomErrors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: createRoom,
+    onSuccess: (session) => {
+      saveSession(session);
+      saveNickname(session.nickname);
+      navigate(`/room/${session.roomId}`);
+    },
+    onError: (error: unknown) => {
+      setSubmitError(
+        error instanceof ApiError ? error.message : 'Não foi possível criar a sala.',
+      );
+    },
+  });
+
+  const handleFieldChange = useCallback(
+    <K extends keyof CreateRoomFormInput>(field: K, value: CreateRoomFormInput[K]) => {
+      setForm((current) => ({ ...current, [field]: value }));
+      setErrors((current) => ({ ...current, [field]: undefined }));
+      setSubmitError(null);
+    },
+    [],
+  );
+
+  const handlePickSuggestion = useCallback(
+    (theme: string) => handleFieldChange('theme', theme),
+    [handleFieldChange],
+  );
+
+  const handleSubmit = useCallback(() => {
+    const result = createRoomSchema.safeParse(form);
+
+    if (!result.success) {
+      const fieldErrors: CreateRoomErrors = {};
+      for (const issue of result.error.issues) {
+        const field = issue.path[0] as keyof CreateRoomFormInput | undefined;
+        if (field && !fieldErrors[field]) {
+          fieldErrors[field] = issue.message;
+        }
+      }
+      setErrors(fieldErrors);
+      return;
+    }
+
+    setErrors({});
+    mutation.mutate({ ...result.data, roomName: roomNameFor(result.data.nickname) });
+  }, [form, mutation]);
+
+  const handleCancel = useCallback(() => navigate('/'), [navigate]);
+
+  return {
+    form,
+    errors,
+    submitError,
+    isSubmitting: mutation.isPending,
+    themeSuggestions: THEME_SUGGESTIONS,
+    handleFieldChange,
+    handlePickSuggestion,
+    handleSubmit,
+    handleCancel,
+  };
+}

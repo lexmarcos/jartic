@@ -1,0 +1,101 @@
+.game-chat {
+  background: var(--color-chat);
+  display: flex;
+  flex-direction: column;
+  min-height: 260px;
+}
+
+.game-chat__messages {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 8px;
+  flex: 1;
+  min-height: 180px;
+  max-height: 46vh;
+  overflow-y: auto;
+  background: #fff;
+  border: var(--border-sunken);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.game-chat__message {
+  padding: 2px 0;
+  border-bottom: 1px dotted #d6ddf0;
+}
+
+.game-chat__message:last-child {
+  border-bottom: none;
+}
+
+.game-chat__author {
+  color: var(--color-secondary-dark);
+}
+
+.game-chat__message--own .game-chat__author {
+  color: var(--color-primary-dark);
+}
+
+.game-chat__message--system {
+  color: var(--color-muted);
+  font-style: italic;
+}
+
+.game-chat__message--join {
+  color: var(--color-success-dark);
+  font-weight: bold;
+}
+
+.game-chat__message--leave {
+  color: var(--color-muted);
+  font-weight: bold;
+}
+
+.game-chat__message--correct {
+  color: var(--color-success-dark);
+  font-weight: bold;
+  background: #eaffd2;
+}
+
+/* Mensagem retida pelo servidor: entregaria a palavra, então só o autor vê. */
+.game-chat__message--close {
+  padding-left: 6px;
+  background: #fff6d6;
+  border-left: 4px solid var(--color-highlight);
+  font-style: italic;
+}
+
+.game-chat__message--close::after {
+  content: ' — só você vê';
+  font-size: 0.75rem;
+  font-style: normal;
+  color: var(--color-muted);
+}
+
+.game-chat__feedback {
+  margin: 0 0 8px;
+  padding: 5px 8px;
+  font-weight: bold;
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+}
+
+.game-chat__feedback--good {
+  background: #d7ffb0;
+  color: var(--color-success-dark);
+}
+
+.game-chat__feedback--warn {
+  background: var(--color-highlight);
+}
+
+.game-chat__feedback--bad {
+  background: #ffdedb;
+  color: var(--color-danger-dark);
+}
+
+.game-chat__form {
+  display: flex;
+  gap: 6px;
+}

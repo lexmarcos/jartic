@@ -1,0 +1,26 @@
+.room-join__name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+}
+
+.room-join__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.room-join__form .field {
+  flex: 1;
+  min-width: 200px;
+}
+
+.room-banner {
+  padding-bottom: 0;
+}
+
+.room-banner .notice {
+  margin: 0 0 8px;
+}

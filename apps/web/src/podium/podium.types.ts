@@ -1,0 +1,32 @@
+import type { ScoreEntry } from '../services/protocol/events';
+
+export type PodiumProps = {
+  podium: ScoreEntry[];
+  scoreboard: ScoreEntry[];
+  currentPlayerId: string | null;
+  isLeader: boolean;
+  decisionEndsAt: number | null;
+  serverOffsetMs: number;
+  isPreparing: boolean;
+  onFinishRoom: () => void;
+  onContinueRoom: () => void;
+};
+
+export type PodiumStep = {
+  entry: ScoreEntry | null;
+  place: 1 | 2 | 3;
+  medal: string;
+  heightClass: string;
+};
+
+export type PodiumViewProps = {
+  steps: PodiumStep[];
+  scoreboard: ScoreEntry[];
+  currentPlayerId: string | null;
+  isLeader: boolean;
+  isPreparing: boolean;
+  decisionEndsAt: number | null;
+  serverOffsetMs: number;
+  onFinishRoom: () => void;
+  onContinueRoom: () => void;
+};

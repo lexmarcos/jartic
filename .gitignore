@@ -1,0 +1,17 @@
+# Rust
+target/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Ambiente
+.env
+.env.local
+apps/web/.env
+
+# Editores / SO
+.DS_Store
+.idea/
+.vscode/

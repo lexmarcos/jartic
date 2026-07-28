@@ -1,0 +1,374 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{
+    now_ms,
+    player::{PlayerId, PublicPlayer},
+    room::{
+        ChatMessage, DrawTool, Point, PublicRound, RoomSettings, RoomStatus, RoundHit, ScoreEntry,
+        Stroke,
+    },
+};
+
+// ---------------------------------------------------------------------------
+// Eventos enviados pelo cliente
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContinueMode {
+    SameTheme,
+    NewTheme,
+}
+
+/// Alterações permitidas ao líder antes do início da partida.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPatch {
+    pub max_players: Option<usize>,
+    pub cycles: Option<u32>,
+    pub round_duration_seconds: Option<u32>,
+    pub is_public: Option<bool>,
+    pub allow_join_in_progress: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all_fields = "camelCase")]
+pub enum ClientEvent {
+    /// Anexa a conexão à sala e pede o estado oficial completo.
+    #[serde(rename = "join_room")]
+    JoinRoom,
+    #[serde(rename = "leave_room")]
+    LeaveRoom,
+    #[serde(rename = "start_game")]
+    StartGame,
+    #[serde(rename = "submit_guess")]
+    SubmitGuess { text: String },
+    #[serde(rename = "chat_message")]
+    ChatMessage { text: String },
+    #[serde(rename = "draw.stroke")]
+    DrawStroke {
+        stroke_id: String,
+        color: String,
+        width: f32,
+        tool: DrawTool,
+        points: Vec<Point>,
+    },
+    #[serde(rename = "draw.clear")]
+    ClearCanvas,
+    #[serde(rename = "draw.undo")]
+    UndoStroke { stroke_id: String },
+    #[serde(rename = "kick_player")]
+    KickPlayer { player_id: PlayerId },
+    #[serde(rename = "update_settings")]
+    UpdateSettings { settings: SettingsPatch },
+    #[serde(rename = "continue_game")]
+    ContinueGame {
+        mode: ContinueMode,
+        #[serde(default)]
+        theme: Option<String>,
+    },
+    #[serde(rename = "finish_room")]
+    FinishRoom,
+    #[serde(rename = "ping")]
+    Ping,
+}
+
+impl ClientEvent {
+    /// Nome curto e seguro para log — nunca inclui conteúdo do usuário.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ClientEvent::JoinRoom => "join_room",
+            ClientEvent::LeaveRoom => "leave_room",
+            ClientEvent::StartGame => "start_game",
+            ClientEvent::SubmitGuess { .. } => "submit_guess",
+            ClientEvent::ChatMessage { .. } => "chat_message",
+            ClientEvent::DrawStroke { .. } => "draw.stroke",
+            ClientEvent::ClearCanvas => "draw.clear",
+            ClientEvent::UndoStroke { .. } => "draw.undo",
+            ClientEvent::KickPlayer { .. } => "kick_player",
+            ClientEvent::UpdateSettings { .. } => "update_settings",
+            ClientEvent::ContinueGame { .. } => "continue_game",
+            ClientEvent::FinishRoom => "finish_room",
+            ClientEvent::Ping => "ping",
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Eventos enviados pelo servidor
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfView {
+    pub id: PlayerId,
+    pub nickname: String,
+    pub is_leader: bool,
+    pub is_drawer: bool,
+    pub has_guessed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicRoom {
+    pub id: String,
+    pub code: String,
+    pub name: String,
+    pub theme: String,
+    pub status: RoomStatus,
+    pub status_label: &'static str,
+    pub leader_id: PlayerId,
+    pub settings: RoomSettings,
+    pub round_number: u32,
+    pub total_rounds: u32,
+}
+
+/// Estado oficial completo. É a única fonte de verdade do frontend após
+/// qualquer reconexão.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSnapshot {
+    pub room: PublicRoom,
+    pub players: Vec<PublicPlayer>,
+    pub you: SelfView,
+    pub round: Option<PublicRound>,
+    pub phase_ends_at: Option<u64>,
+    pub server_time: u64,
+    pub scoreboard: Vec<ScoreEntry>,
+    pub chat: Vec<ChatMessage>,
+    /// Traços da rodada em andamento, para quem reconecta no meio do desenho.
+    pub strokes: Vec<Stroke>,
+    pub generation_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GuessOutcome {
+    Correct,
+    Close,
+    Wrong,
+    Blocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RoundEndReason {
+    TimeUp,
+    Everyone,
+    DrawerLeft,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RoomClosedReason {
+    LeaderFinished,
+    DecisionTimeout,
+    Empty,
+    Idle,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all_fields = "camelCase")]
+pub enum ServerEvent {
+    #[serde(rename = "room.snapshot")]
+    RoomSnapshot { snapshot: Box<RoomSnapshot> },
+    #[serde(rename = "room.state_changed")]
+    RoomStateChanged {
+        status: RoomStatus,
+        status_label: &'static str,
+        phase_ends_at: Option<u64>,
+        server_time: u64,
+    },
+    #[serde(rename = "room.settings_updated")]
+    RoomSettingsUpdated { settings: RoomSettings },
+    #[serde(rename = "player.joined")]
+    PlayerJoined {
+        player: PublicPlayer,
+        players: Vec<PublicPlayer>,
+    },
+    #[serde(rename = "player.left")]
+    PlayerLeft {
+        player_id: PlayerId,
+        players: Vec<PublicPlayer>,
+    },
+    #[serde(rename = "player.updated")]
+    PlayerUpdated {
+        player: PublicPlayer,
+        players: Vec<PublicPlayer>,
+    },
+    #[serde(rename = "leader.changed")]
+    LeaderChanged {
+        leader_id: PlayerId,
+        players: Vec<PublicPlayer>,
+    },
+    #[serde(rename = "game.started")]
+    GameStarted { total_rounds: u32, server_time: u64 },
+    #[serde(rename = "round.started")]
+    RoundStarted {
+        round: PublicRound,
+        players: Vec<PublicPlayer>,
+        server_time: u64,
+    },
+    /// Enviado exclusivamente ao desenhista.
+    #[serde(rename = "round.secret_word")]
+    SecretWord { round_id: String, word: String },
+    #[serde(rename = "round.hint")]
+    RoundHint {
+        round_id: String,
+        word_pattern: String,
+    },
+    #[serde(rename = "draw.stroke")]
+    DrawStrokeBroadcast {
+        round_id: String,
+        stroke_id: String,
+        color: String,
+        width: f32,
+        tool: DrawTool,
+        points: Vec<Point>,
+    },
+    #[serde(rename = "draw.clear")]
+    DrawClear { round_id: String },
+    #[serde(rename = "draw.undo")]
+    DrawUndo { round_id: String, stroke_id: String },
+    #[serde(rename = "chat.message")]
+    Chat { message: ChatMessage },
+    /// Resposta privada ao autor do palpite.
+    #[serde(rename = "guess.result")]
+    GuessResult {
+        outcome: GuessOutcome,
+        points: u32,
+        text: String,
+    },
+    #[serde(rename = "score.updated")]
+    ScoreUpdated {
+        scoreboard: Vec<ScoreEntry>,
+        players: Vec<PublicPlayer>,
+    },
+    #[serde(rename = "round.ended")]
+    RoundEnded {
+        round_id: String,
+        reason: RoundEndReason,
+        word: String,
+        drawer_id: PlayerId,
+        drawer_name: String,
+        drawer_points: u32,
+        hits: Vec<RoundHit>,
+        scoreboard: Vec<ScoreEntry>,
+        next_phase_ends_at: u64,
+        server_time: u64,
+    },
+    #[serde(rename = "game.ended")]
+    GameEnded {
+        podium: Vec<ScoreEntry>,
+        scoreboard: Vec<ScoreEntry>,
+        decision_ends_at: u64,
+        server_time: u64,
+    },
+    #[serde(rename = "room.closed")]
+    RoomClosed {
+        reason: RoomClosedReason,
+        message: String,
+    },
+    #[serde(rename = "error")]
+    Error { code: String, message: String },
+    #[serde(rename = "pong")]
+    Pong { server_time: u64 },
+}
+
+impl ServerEvent {
+    pub fn error(code: &str, message: &str) -> Self {
+        ServerEvent::Error {
+            code: code.to_string(),
+            message: message.to_string(),
+        }
+    }
+}
+
+/// Envelope comum a todos os eventos do servidor.
+#[derive(Debug, Clone, Serialize)]
+pub struct ServerEnvelope {
+    #[serde(rename = "eventId")]
+    pub event_id: String,
+    pub timestamp: u64,
+    #[serde(rename = "roomId", skip_serializing_if = "Option::is_none")]
+    pub room_id: Option<String>,
+    #[serde(flatten)]
+    pub payload: ServerEvent,
+}
+
+impl ServerEnvelope {
+    pub fn new(room_id: Option<String>, payload: ServerEvent) -> Self {
+        Self {
+            event_id: uuid::Uuid::new_v4().to_string(),
+            timestamp: now_ms(),
+            room_id,
+            payload,
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| {
+            let fallback = Value::String("{\"type\":\"error\"}".to_string());
+            fallback.to_string()
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_draw_stroke_event() {
+        let raw = r##"{
+            "type": "draw.stroke",
+            "eventId": "abc",
+            "strokeId": "s1",
+            "color": "#ff0000",
+            "width": 4,
+            "tool": "pen",
+            "points": [{ "x": 0.1, "y": 0.2 }]
+        }"##;
+        let event: ClientEvent = serde_json::from_str(raw).expect("evento válido");
+        match event {
+            ClientEvent::DrawStroke {
+                stroke_id, points, ..
+            } => {
+                assert_eq!(stroke_id, "s1");
+                assert_eq!(points.len(), 1);
+            }
+            _ => panic!("variante inesperada"),
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_event_type() {
+        let raw = r#"{ "type": "nao_existe" }"#;
+        assert!(serde_json::from_str::<ClientEvent>(raw).is_err());
+    }
+
+    #[test]
+    fn parses_continue_game_with_new_theme() {
+        let raw = r#"{ "type": "continue_game", "mode": "newTheme", "theme": "Animais" }"#;
+        let event: ClientEvent = serde_json::from_str(raw).expect("evento válido");
+        match event {
+            ClientEvent::ContinueGame { mode, theme } => {
+                assert_eq!(mode, ContinueMode::NewTheme);
+                assert_eq!(theme.as_deref(), Some("Animais"));
+            }
+            _ => panic!("variante inesperada"),
+        }
+    }
+
+    #[test]
+    fn envelope_carries_metadata() {
+        let envelope =
+            ServerEnvelope::new(Some("room-1".into()), ServerEvent::Pong { server_time: 42 });
+        let json: Value = serde_json::from_str(&envelope.to_json()).expect("json válido");
+        assert_eq!(json["type"], "pong");
+        assert_eq!(json["roomId"], "room-1");
+        assert!(json["eventId"].is_string());
+        assert!(json["timestamp"].is_number());
+    }
+}

@@ -1,0 +1,96 @@
+.game__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--color-panel-alt);
+}
+
+.game__bar-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.game__bar-label {
+  font-size: 0.72rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--color-muted);
+}
+
+.game__word {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 180px;
+  align-items: center;
+}
+
+.game__word-value {
+  font-family: var(--font-mono);
+  font-size: clamp(1.1rem, 3.4vw, 1.7rem);
+  letter-spacing: 5px;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.game__word-help {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.game__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) minmax(240px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.game__main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.game__aside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.game__results-word {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+}
+
+.game__hits {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.game__hits-empty {
+  margin: 10px 0 0;
+  font-style: italic;
+  color: var(--color-muted);
+}
+
+.game__theme {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .game__layout {
+    grid-template-columns: 1fr;
+  }
+}

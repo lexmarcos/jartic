@@ -1,0 +1,55 @@
+.lobby__theme {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: var(--color-panel-alt);
+  border: 3px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.lobby__theme-label {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--color-muted);
+}
+
+.lobby__alert {
+  margin: 12px 0 0;
+}
+
+.lobby__columns {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(280px, 1.4fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.lobby__settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.lobby__switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.lobby__start {
+  margin-top: 4px;
+}
+
+@media (max-width: 760px) {
+  .lobby__columns {
+    grid-template-columns: 1fr;
+  }
+}

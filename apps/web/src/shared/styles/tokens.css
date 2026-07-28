@@ -1,0 +1,49 @@
+/*
+ * Tokens visuais do Jartic.
+ * A paleta sai direto da logo: azul-marinho profundo, laranja/amarelo quentes,
+ * verde do balão de fala e vermelho das estrelinhas.
+ */
+:root {
+  --color-background: #1b3f8f;
+  --color-background-deep: #102766;
+  --color-panel: #fff6e0;
+  --color-panel-alt: #ffe9b8;
+  --color-panel-ink: #17224a;
+
+  --color-primary: #ff7a18;
+  --color-primary-dark: #cc4a00;
+  /* Tons "deep": base das barras de título, onde o texto é branco. */
+  --color-primary-deep: #8f3400;
+  --color-secondary: #2f9de3;
+  --color-secondary-dark: #1668ab;
+  --color-secondary-deep: #0d3f70;
+  --color-highlight: #ffc700;
+  --color-success: #7ac70c;
+  --color-success-dark: #3f7000;
+  --color-success-deep: #2a4d00;
+  --color-danger: #e63329;
+  --color-danger-dark: #a41a12;
+  --color-danger-deep: #6e0d08;
+  --color-ink: #0b1d52;
+  --color-muted: #5a6486;
+
+  --color-canvas: #ffffff;
+  --color-chat: #eaf6ff;
+  --color-players: #f3ffe4;
+  --color-scoreboard: #fff0f6;
+
+  --border-raised: 3px solid var(--color-ink);
+  --border-sunken: 3px inset #9aa3c4;
+  --shadow-window: 6px 6px 0 rgba(6, 17, 55, 0.55);
+  --shadow-window-sm: 4px 4px 0 rgba(6, 17, 55, 0.5);
+  --shadow-inset-glow: inset 0 2px 0 rgba(255, 255, 255, 0.85);
+
+  --radius: 10px;
+  --radius-sm: 6px;
+
+  --font-display: 'Trebuchet MS', 'Segoe UI', 'Verdana', 'DejaVu Sans', sans-serif;
+  --font-body: 'Verdana', 'Trebuchet MS', 'DejaVu Sans', sans-serif;
+  --font-mono: 'Courier New', 'DejaVu Sans Mono', monospace;
+
+  --layout-max: 1080px;
+}

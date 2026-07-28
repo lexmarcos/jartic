@@ -1,0 +1,121 @@
+use axum::{
+    extract::{Path, State},
+    Json,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    error::{ApiError, ApiResult},
+    rooms::manager::{room_list_item, CreateRoomInput, RoomListItem},
+    state::AppState,
+};
+
+fn default_max_players() -> usize {
+    8
+}
+fn default_cycles() -> u32 {
+    2
+}
+fn default_duration() -> u32 {
+    90
+}
+fn default_public() -> bool {
+    true
+}
+fn default_language() -> String {
+    "pt-BR".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRoomRequest {
+    pub nickname: String,
+    pub room_name: String,
+    pub theme: String,
+    #[serde(default = "default_max_players")]
+    pub max_players: usize,
+    #[serde(default = "default_cycles")]
+    pub cycles: u32,
+    #[serde(default = "default_duration")]
+    pub round_duration_seconds: u32,
+    #[serde(default = "default_public")]
+    pub is_public: bool,
+    #[serde(default)]
+    pub allow_join_in_progress: bool,
+    #[serde(default = "default_language")]
+    pub language: String,
+}
+
+/// Credenciais temporárias do jogador. O `sessionToken` só volta para quem
+/// acabou de entrar e nunca é exposto a terceiros.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionResponse {
+    pub room_id: String,
+    pub player_id: String,
+    pub session_token: String,
+    pub nickname: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JoinRoomRequest {
+    pub nickname: String,
+}
+
+pub async fn list_rooms(State(state): State<AppState>) -> Json<Vec<RoomListItem>> {
+    Json(state.rooms.list_public())
+}
+
+pub async fn create_room(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateRoomRequest>,
+) -> ApiResult<Json<SessionResponse>> {
+    let (room_id, outcome) = state.rooms.create_room(CreateRoomInput {
+        nickname: payload.nickname,
+        room_name: payload.room_name,
+        theme: payload.theme,
+        max_players: payload.max_players,
+        cycles: payload.cycles,
+        round_duration_seconds: payload.round_duration_seconds,
+        is_public: payload.is_public,
+        allow_join_in_progress: payload.allow_join_in_progress,
+        language: payload.language,
+    })?;
+
+    Ok(Json(SessionResponse {
+        room_id,
+        player_id: outcome.player_id,
+        session_token: outcome.session_token,
+        nickname: outcome.nickname,
+    }))
+}
+
+pub async fn get_room(
+    State(state): State<AppState>,
+    Path(room_id): Path<String>,
+) -> ApiResult<Json<RoomListItem>> {
+    let shared = state.rooms.get(&room_id).ok_or(ApiError::RoomNotFound)?;
+    let room = shared.lock();
+
+    if room.status == crate::models::room::RoomStatus::Finished {
+        return Err(ApiError::RoomNotFound);
+    }
+
+    Ok(Json(room_list_item(&room)))
+}
+
+pub async fn join_room(
+    State(state): State<AppState>,
+    Path(room_id): Path<String>,
+    Json(payload): Json<JoinRoomRequest>,
+) -> ApiResult<Json<SessionResponse>> {
+    let outcome = state.rooms.join_room(&room_id, &payload.nickname)?;
+
+    Ok(Json(SessionResponse {
+        room_id: room_id.to_uppercase(),
+        player_id: outcome.player_id,
+        session_token: outcome.session_token,
+        nickname: outcome.nickname,
+    }))
+}

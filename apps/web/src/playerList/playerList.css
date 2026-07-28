@@ -1,0 +1,49 @@
+.player-list {
+  background: var(--color-players);
+}
+
+.player-list__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.player-list__item {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #fff;
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+}
+
+.player-list__item--away {
+  opacity: 0.55;
+}
+
+.player-list__marks {
+  min-width: 20px;
+  font-size: 0.9rem;
+  letter-spacing: -1px;
+}
+
+.player-list__name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+.player-list__score {
+  font-family: var(--font-mono);
+  font-weight: bold;
+  color: var(--color-secondary-dark);
+}
