@@ -112,19 +112,24 @@ export function CreateRoomView(props: CreateRoomViewProps) {
           </div>
 
           <div className="field">
-            <label className="field__label" htmlFor="create-cycles">
-              Ciclos (rodadas por jogador)
+            <label className="field__label" htmlFor="create-score-target">
+              Meta de pontos
             </label>
             <input
-              id="create-cycles"
+              id="create-score-target"
               className="input"
               type="number"
-              min={1}
-              max={6}
-              value={props.form.cycles}
-              onChange={(event) => props.onFieldChange('cycles', Number(event.target.value))}
+              min={30}
+              max={500}
+              step={10}
+              value={props.form.scoreTarget}
+              onChange={(event) =>
+                props.onFieldChange('scoreTarget', Number(event.target.value))
+              }
             />
-            {props.errors.cycles ? <p className="field__error">{props.errors.cycles}</p> : null}
+            {props.errors.scoreTarget ? (
+              <p className="field__error">{props.errors.scoreTarget}</p>
+            ) : null}
           </div>
 
           <div className="field">

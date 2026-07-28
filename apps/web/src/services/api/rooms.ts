@@ -13,7 +13,7 @@ export const roomListItemSchema = z.object({
   playerCount: z.number(),
   maxPlayers: z.number(),
   joinable: z.boolean(),
-  cycles: z.number(),
+  scoreTarget: z.number(),
   roundDurationSeconds: z.number(),
   allowJoinInProgress: z.boolean(),
 });
@@ -32,7 +32,7 @@ export type CreateRoomPayload = {
   roomName: string;
   theme: string;
   maxPlayers: number;
-  cycles: number;
+  scoreTarget: number;
   roundDurationSeconds: number;
   isPublic: boolean;
   allowJoinInProgress: boolean;

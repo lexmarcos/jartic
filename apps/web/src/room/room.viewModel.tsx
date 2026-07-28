@@ -50,6 +50,12 @@ function RoomStageViewModel() {
     return () => window.clearTimeout(timer);
   }, [connection.lastError, connection.dismissError]);
 
+  useEffect(() => {
+    if (!connection.notice) return;
+    const timer = window.setTimeout(connection.dismissNotice, 5_000);
+    return () => window.clearTimeout(timer);
+  }, [connection.notice, connection.dismissNotice]);
+
   if (model.stage === 'closed') {
     return (
       <RoomClosedPage
@@ -69,6 +75,9 @@ function RoomStageViewModel() {
             tone="error"
             onDismiss={connection.dismissError}
           />
+        ) : null}
+        {connection.notice ? (
+          <Toast message={connection.notice} onDismiss={connection.dismissNotice} />
         ) : null}
       </ToastViewport>
 

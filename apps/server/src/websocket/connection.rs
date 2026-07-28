@@ -11,7 +11,7 @@ use crate::{
     },
     rooms::state_machine,
     state::AppState,
-    websocket::events::{build_snapshot, handle_client_event},
+    websocket::events::{build_snapshot, handle_client_event, send_private_round_state},
 };
 
 /// Intervalo entre pings de keep-alive.
@@ -51,15 +51,7 @@ pub async fn run(state: AppState, room_id: String, player_id: String, socket: We
             },
         );
 
-        if room.is_drawer(&player_id) {
-            if let Some(round) = room.round.as_ref() {
-                let event = ServerEvent::SecretWord {
-                    round_id: round.id.clone(),
-                    word: round.word.clone(),
-                };
-                room.send_to(&player_id, event);
-            }
-        }
+        send_private_round_state(&room, &player_id);
 
         let public = room
             .public_players()

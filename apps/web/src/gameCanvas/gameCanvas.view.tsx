@@ -134,11 +134,15 @@ export function GameCanvasView(props: GameCanvasViewProps) {
           <span className="badge">
             {props.roundResult
               ? 'Intervalo'
-              : props.canDraw
-                ? 'Você está desenhando!'
-                : props.drawerName
-                  ? `${props.drawerName} está desenhando`
-                  : 'Aguardando a rodada'}
+              : props.roundPhase === 'choosing'
+                ? props.isDrawer
+                  ? 'Escolha uma palavra'
+                  : `${props.drawerName ?? 'O desenhista'} está escolhendo`
+                : props.canDraw
+                  ? 'Você está desenhando!'
+                  : props.drawerName
+                    ? `${props.drawerName} está desenhando`
+                    : 'Aguardando a rodada'}
           </span>
         </h2>
 
@@ -159,11 +163,77 @@ export function GameCanvasView(props: GameCanvasViewProps) {
             {props.canDraw && props.drawerWord ? (
               <div
                 className="game-canvas__word-peek"
-                tabIndex={0}
                 aria-label={`Sua palavra: ${props.drawerWord}`}
               >
-                <span>Sua palavra</span>
-                <strong>{props.drawerWord}</strong>
+                <div className="game-canvas__word-copy" tabIndex={0}>
+                  <span>Sua palavra</span>
+                  <strong>{props.drawerWord}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="game-canvas__hint-button"
+                  disabled={!props.canRequestHint}
+                  onClick={props.onRequestHint}
+                >
+                  Dica (-1 pt)
+                </button>
+                <span className="game-canvas__hint-count">
+                  {props.hintsUsed}/{props.maxHints}
+                </span>
+              </div>
+            ) : null}
+
+            {props.hintDisplay && !props.roundResult ? (
+              <div
+                className={`game-canvas__hint${
+                  props.canDraw ? ' game-canvas__hint--with-word' : ''
+                }`}
+                role="status"
+                aria-live="polite"
+              >
+                <span>Dica</span>
+                <strong>{props.hintDisplay}</strong>
+              </div>
+            ) : null}
+
+            {props.roundPhase === 'choosing' && !props.roundResult ? (
+              <div className="game-canvas__choice-overlay">
+                {props.isDrawer ? (
+                  <div
+                    className="game-canvas__choice-card"
+                    role="group"
+                    aria-label="Escolha uma palavra"
+                  >
+                    <span className="game-canvas__choice-kicker">Sua vez de desenhar</span>
+                    <h3>Escolha uma palavra</h3>
+                    {props.wordChoices ? (
+                      <div className="game-canvas__choices">
+                        {props.wordChoices.map((choice, index) => (
+                          <button
+                            key={choice}
+                            type="button"
+                            className="game-canvas__choice"
+                            onClick={() => props.onChooseWord(index)}
+                          >
+                            {choice}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p role="status">Carregando suas opções...</p>
+                    )}
+                    <small>Você tem 10 segundos.</small>
+                  </div>
+                ) : (
+                  <div
+                    className="game-canvas__choice-card game-canvas__choice-card--waiting"
+                    role="status"
+                  >
+                    <span className="game-canvas__choice-kicker">Próxima rodada</span>
+                    <h3>{props.drawerName ?? 'O desenhista'} está escolhendo...</h3>
+                    <p>As opções são secretas. Prepare o palpite!</p>
+                  </div>
+                )}
               </div>
             ) : null}
 

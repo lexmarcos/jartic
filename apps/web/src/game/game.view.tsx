@@ -23,12 +23,16 @@ export function GameView(props: GameViewProps) {
             <p className="game__theme">{props.theme}</p>
             <p className="muted">{props.roomName}</p>
             <div className="game__theme-actions">
-              <span className="game__round">
-                <span>Rodada</span>
-                <strong>
-                  {props.roundNumber}/{props.totalRounds}
-                </strong>
-              </span>
+              <div className="game__round-stats">
+                <span className="game__round">
+                  <span>Rodada</span>
+                  <strong>{props.roundNumber}</strong>
+                </span>
+                <span className="game__round">
+                  <span>Meta</span>
+                  <strong>{props.scoreTarget} pts</strong>
+                </span>
+              </div>
               <button
                 type="button"
                 className="button button--small button--ghost"
@@ -43,14 +47,23 @@ export function GameView(props: GameViewProps) {
         <div className={`game__main${canDraw ? ' game__main--drawing' : ''}`}>
           <GameCanvas
             canDraw={canDraw}
+            isDrawer={props.isDrawer}
+            roundPhase={props.round?.phase ?? null}
             drawerName={props.round?.drawerName ?? null}
             drawerWord={props.isDrawer ? props.wordDisplay : null}
+            hintDisplay={props.hintDisplay}
+            wordChoices={props.wordChoices}
+            canRequestHint={props.canRequestHint}
+            hintsUsed={props.hintsUsed}
+            maxHints={props.maxHints}
             roundResult={props.roundResult}
             timerEndsAt={props.timerEndsAt}
             timerTotalSeconds={props.timerTotalSeconds}
             serverOffsetMs={props.serverOffsetMs}
             send={props.send}
             subscribeToDrawing={props.subscribeToDrawing}
+            onChooseWord={props.onChooseWord}
+            onRequestHint={props.onRequestHint}
           />
           <GameChat
             messages={props.messages}

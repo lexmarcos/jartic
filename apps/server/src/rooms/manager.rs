@@ -73,7 +73,7 @@ pub struct RoomListItem {
     pub player_count: usize,
     pub max_players: usize,
     pub joinable: bool,
-    pub cycles: u32,
+    pub score_target: u32,
     pub round_duration_seconds: u32,
     pub allow_join_in_progress: bool,
 }
@@ -83,7 +83,7 @@ pub struct CreateRoomInput {
     pub room_name: String,
     pub theme: String,
     pub max_players: usize,
-    pub cycles: u32,
+    pub score_target: u32,
     pub round_duration_seconds: u32,
     pub is_public: bool,
     pub allow_join_in_progress: bool,
@@ -154,7 +154,7 @@ impl RoomManager {
 
         let settings = RoomSettings {
             max_players: input.max_players.clamp(2, self.config.max_players_per_room),
-            cycles: input.cycles.clamp(1, 6),
+            score_target: input.score_target.clamp(30, 500),
             round_duration_seconds: input.round_duration_seconds.clamp(30, 180),
             is_public: input.is_public,
             allow_join_in_progress: input.allow_join_in_progress,
@@ -191,11 +191,13 @@ impl RoomManager {
             word_queue: VecDeque::new(),
             round: None,
             round_number: 0,
-            total_rounds: 0,
+            winner_id: None,
             phase_ends_at: None,
             last_activity: Instant::now(),
             decision_timeout_ms: self.config.game_decision_timeout.as_millis() as u64,
             generation_id: 0,
+            word_generation_pending: false,
+            generation_retry_at: None,
             generation_error: None,
             chat: VecDeque::new(),
         };
@@ -236,7 +238,12 @@ impl RoomManager {
         };
         player.score = 0;
 
+        let joined_in_progress = room.status != RoomStatus::Waiting;
+        let player_id = player.id.clone();
         room.players.push(player);
+        if joined_in_progress {
+            room.turn_order.push(player_id);
+        }
         room.touch();
         tracing::info!(room_id = %room.id, "jogador entrou na sala");
 
@@ -281,7 +288,7 @@ pub fn room_list_item(room: &Room) -> RoomListItem {
         player_count: room.players.len(),
         max_players: room.settings.max_players,
         joinable: room.joinable(),
-        cycles: room.settings.cycles,
+        score_target: room.settings.score_target,
         round_duration_seconds: room.settings.round_duration_seconds,
         allow_join_in_progress: room.settings.allow_join_in_progress,
     }
@@ -317,7 +324,7 @@ mod tests {
             room_name: "Sala do Suel".into(),
             theme: "Bosses de Dark Souls 2".into(),
             max_players: 8,
-            cycles: 2,
+            score_target: 120,
             round_duration_seconds: 90,
             is_public: true,
             allow_join_in_progress: false,
@@ -351,7 +358,7 @@ mod tests {
         let mut input = base_input();
         input.max_players = 999;
         input.round_duration_seconds = 5;
-        input.cycles = 99;
+        input.score_target = 999;
 
         let (room_id, _) = manager.create_room(input).expect("sala criada");
         let shared = manager.get(&room_id).expect("sala existe");
@@ -359,7 +366,7 @@ mod tests {
 
         assert!(room.settings.max_players <= 12);
         assert_eq!(room.settings.round_duration_seconds, 30);
-        assert_eq!(room.settings.cycles, 6);
+        assert_eq!(room.settings.score_target, 500);
     }
 
     #[test]
@@ -394,5 +401,25 @@ mod tests {
 
         assert!(manager.get(&room_id).is_none());
         assert!(manager.list_public().is_empty());
+    }
+
+    #[test]
+    fn joining_in_progress_appends_the_player_to_the_turn_order_with_zero_points() {
+        let manager = manager();
+        let mut input = base_input();
+        input.allow_join_in_progress = true;
+        let (room_id, leader) = manager.create_room(input).expect("sala criada");
+        {
+            let shared = manager.get(&room_id).expect("sala existe");
+            let mut room = shared.lock();
+            room.status = RoomStatus::Playing;
+            room.turn_order = vec![leader.player_id];
+        }
+
+        let newcomer = manager.join_room(&room_id, "Novo").expect("entrou");
+        let shared = manager.get(&room_id).expect("sala existe");
+        let room = shared.lock();
+        assert_eq!(room.turn_order.last(), Some(&newcomer.player_id));
+        assert_eq!(room.player(&newcomer.player_id).expect("jogador").score, 0);
     }
 }

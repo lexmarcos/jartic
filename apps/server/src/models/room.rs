@@ -37,9 +37,8 @@ impl RoomStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RoundPhase {
-    /// Janela curta em que a palavra já foi entregue ao desenhista mas o
-    /// cronômetro ainda não começou.
-    Preparing,
+    /// Janela em que apenas o desenhista vê e escolhe entre duas palavras.
+    Choosing,
     Drawing,
 }
 
@@ -47,7 +46,7 @@ pub enum RoundPhase {
 #[serde(rename_all = "camelCase")]
 pub struct RoomSettings {
     pub max_players: usize,
-    pub cycles: u32,
+    pub score_target: u32,
     pub round_duration_seconds: u32,
     pub is_public: bool,
     pub allow_join_in_progress: bool,
@@ -113,16 +112,22 @@ pub struct ActiveRound {
     pub id: String,
     pub number: u32,
     pub drawer_id: PlayerId,
-    pub word: String,
+    /// Só é preenchida depois que o desenhista escolhe uma das opções.
+    pub word: Option<String>,
+    /// Opções privadas, enviadas exclusivamente ao desenhista.
+    pub word_choices: [String; 2],
     pub phase: RoundPhase,
-    pub prep_ends_at: u64,
-    pub ends_at: u64,
+    pub choice_ends_at: Option<u64>,
+    pub ends_at: Option<u64>,
     pub duration_seconds: u32,
     pub strokes: Vec<Stroke>,
     pub total_points: usize,
     /// Acertos na ordem em que aconteceram, com os pontos concedidos.
     pub correct: Vec<RoundHit>,
     pub revealed_indices: Vec<usize>,
+    pub hints_given: u32,
+    pub max_hints: u32,
+    pub drawer_points: u32,
     pub drawer_grace_until: Option<u64>,
 }
 
@@ -140,6 +145,8 @@ impl ActiveRound {
     /// hífens permanecem, e letras já reveladas aparecem.
     pub fn pattern(&self) -> String {
         self.word
+            .as_deref()
+            .unwrap_or_default()
             .chars()
             .enumerate()
             .map(|(index, character)| {
@@ -157,19 +164,32 @@ impl ActiveRound {
     }
 
     pub fn word_length(&self) -> usize {
-        self.word.chars().filter(|c| !c.is_whitespace()).count()
+        self.word
+            .as_deref()
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .count()
+    }
+
+    pub fn round_value(&self) -> u32 {
+        10u32.saturating_sub(self.hints_given).max(1)
     }
 
     pub fn public_view(&self, drawer_name: String) -> PublicRound {
+        let has_length_hint = self.hints_given >= 1;
+        let has_letter_hint = self.hints_given >= 2;
         PublicRound {
             id: self.id.clone(),
             number: self.number,
             drawer_id: self.drawer_id.clone(),
             drawer_name,
             phase: self.phase,
-            word_pattern: self.pattern(),
-            word_length: self.word_length(),
-            prep_ends_at: self.prep_ends_at,
+            word_pattern: has_letter_hint.then(|| self.pattern()),
+            word_length: has_length_hint.then(|| self.word_length()),
+            hint_count: (self.hints_given > 0).then_some(self.hints_given),
+            round_value: (self.hints_given > 0).then(|| self.round_value()),
+            choice_ends_at: self.choice_ends_at,
             ends_at: self.ends_at,
             duration_seconds: self.duration_seconds,
             correct_count: self.correct.len(),
@@ -185,10 +205,18 @@ pub struct PublicRound {
     pub drawer_id: PlayerId,
     pub drawer_name: String,
     pub phase: RoundPhase,
-    pub word_pattern: String,
-    pub word_length: usize,
-    pub prep_ends_at: u64,
-    pub ends_at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word_pattern: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word_length: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint_count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub round_value: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choice_ends_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<u64>,
     pub duration_seconds: u32,
     pub correct_count: usize,
 }
@@ -222,7 +250,9 @@ pub struct Room {
     pub word_queue: VecDeque<String>,
     pub round: Option<ActiveRound>,
     pub round_number: u32,
-    pub total_rounds: u32,
+    /// Definido quando um acerto leva alguém à meta. O pódio só abre após o
+    /// intervalo da resposta.
+    pub winner_id: Option<PlayerId>,
     /// Prazo da fase atual quando ela não pertence a uma rodada
     /// (`RoundResults` e `GameResults`).
     pub phase_ends_at: Option<u64>,
@@ -232,6 +262,8 @@ pub struct Room {
     /// Incrementado a cada pedido de palavras; respostas de IA com id antigo
     /// são descartadas.
     pub generation_id: u64,
+    pub word_generation_pending: bool,
+    pub generation_retry_at: Option<u64>,
     pub generation_error: Option<String>,
     pub chat: VecDeque<ChatMessage>,
 }
@@ -306,7 +338,15 @@ impl Room {
             .iter()
             .map(|player| (player.id.clone(), player.nickname.clone(), player.score))
             .collect();
-        entries.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.cmp(&b.1)));
+        entries.sort_by(|a, b| {
+            b.2.cmp(&a.2)
+                .then_with(|| {
+                    let a_won = self.winner_id.as_deref() == Some(a.0.as_str());
+                    let b_won = self.winner_id.as_deref() == Some(b.0.as_str());
+                    b_won.cmp(&a_won)
+                })
+                .then_with(|| a.1.cmp(&b.1))
+        });
         entries
             .into_iter()
             .enumerate()

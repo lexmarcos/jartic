@@ -32,10 +32,10 @@ temporário que justifique a complexidade.
 Em vez de uma task por sala (ou por prazo), há **um único ticker rodando a cada
 250 ms** (`rooms/cleanup.rs`) que percorre todas as salas e aplica:
 
-- fim do período de preparação da rodada;
+- fim dos 10 s para escolher uma palavra;
 - fim do cronômetro da rodada;
-- revelação progressiva de letras;
 - fim da tela de resultados;
+- reposição do estoque quando restam menos de 8 palavras;
 - janela de 60 s de decisão do líder;
 - tolerância de reconexão de cada jogador;
 - remoção de salas vazias e ociosas.
@@ -63,9 +63,9 @@ o chamador executa **depois** de soltar o lock.
             ▲                              │ falha da IA                         │ fim da rodada
             └──────────────────────────────┘                                     ▼
                                                                           ┌──────────────┐
-                                              ainda há rodadas ◀──────────│ RoundResults │
+                                            meta não atingida ◀──────────│ RoundResults │
                                                                           └──────┬───────┘
-                                                                                 │ acabaram as rodadas
+                                                                                 │ alguém atingiu a meta
                                                                                  ▼
                                                           continuar        ┌─────────────┐
                               GeneratingWords ◀───────────────────────────│ GameResults │
@@ -77,15 +77,17 @@ o chamador executa **depois** de soltar o lock.
                                                                           └──────────┘
 ```
 
-`Playing` tem duas subfases internas: `Preparing` (4 s, a palavra já foi entregue
-ao desenhista, o cronômetro ainda não começou) e `Drawing`.
+`Playing` tem duas subfases internas: `Choosing` (10 s, duas opções privadas) e
+`Drawing`. O cronômetro de desenho só começa depois da escolha. Se o desenhista
+não responder, as duas opções permanecem consumidas e a rotação avança.
 
 Saídas extras para `Finished`: sala vazia, sala ociosa (`ROOM_IDLE_TIMEOUT_MINUTES`)
 e `finish_room` do líder.
 
 ## O sigilo da palavra
 
-A palavra vive em `ActiveRound.word` e sai de lá em exatamente dois lugares:
+A palavra escolhida vive em `ActiveRound.word` e sai de lá em exatamente dois
+lugares:
 
 1. `round.secret_word`, enviado **só** para o desenhista;
 2. `round.ended`, depois que a rodada já acabou.
@@ -94,6 +96,11 @@ Ela nunca aparece em `room.snapshot`, em log (`tracing` registra número da roda
 nunca a palavra), em mensagem de erro ou no `sessionStorage` do navegador. O chat
 do desenhista e de quem já acertou passa por `reveals_word`, que bloqueia a
 mensagem antes de ela virar evento público.
+
+As opções vivem em `ActiveRound.word_choices` e saem apenas por
+`round.word_choices`, também privado. Ambas entram no histórico de palavras
+usadas assim que são oferecidas. Uma revanche com o mesmo tema preserva esse
+histórico; trocar o tema o reinicia.
 
 ## Abstração de IA
 
@@ -105,6 +112,10 @@ rate limit e queda para uma lista de reserva.
 Toda geração carrega um `generation_id`. Se a sala for reiniciada, continuada ou
 encerrada enquanto a IA responde, o resultado antigo é descartado em vez de
 corromper a partida.
+
+A primeira geração traz 24 palavras. O ticker pede uma reposição em segundo
+plano quando o estoque cai abaixo de 8, excluindo tudo que já foi oferecido ou
+continua na fila.
 
 A validação final é sempre do servidor: `ai/validation.rs` limpa numeração e
 Markdown, corta itens longos demais e deduplica com `dedupe_key`, que ignora

@@ -12,10 +12,15 @@ export function GameViewModel() {
       roomName={snapshot.room.name}
       theme={snapshot.room.theme}
       roundNumber={snapshot.room.roundNumber}
-      totalRounds={snapshot.room.totalRounds}
+      scoreTarget={snapshot.room.settings.scoreTarget}
       round={model.round}
       isDrawer={model.isDrawer}
       wordDisplay={model.wordDisplay}
+      hintDisplay={model.hintDisplay}
+      wordChoices={model.wordChoices}
+      canRequestHint={model.canRequestHint}
+      hintsUsed={model.hintsUsed}
+      maxHints={model.maxHints}
       timerEndsAt={model.timer.endsAt}
       timerTotalSeconds={model.timer.total}
       serverOffsetMs={model.connection.serverOffsetMs}
@@ -31,6 +36,8 @@ export function GameViewModel() {
       send={model.connection.send}
       subscribeToDrawing={model.connection.subscribeToDrawing}
       onSendMessage={model.handleSendMessage}
+      onChooseWord={model.handleChooseWord}
+      onRequestHint={model.handleRequestHint}
       onKick={model.handleKick}
       onLeave={model.handleLeave}
     />

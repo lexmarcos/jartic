@@ -5,17 +5,12 @@ use crate::models::{
     room::ActiveRound,
 };
 
-/// Tempo entre a entrega da palavra ao desenhista e o início do cronômetro.
-pub const PREP_SECONDS: u64 = 4;
+/// Tempo máximo para o desenhista escolher uma das duas opções.
+pub const WORD_CHOICE_SECONDS: u64 = 10;
 /// Duração da tela de resultado entre rodadas.
 pub const ROUND_RESULTS_SECONDS: u64 = 8;
-/// Frações do tempo decorrido em que uma letra é revelada.
-pub const HINT_REVEAL_FRACTIONS: [f64; 2] = [0.5, 0.75];
-
-/// Quantidade oficial de rodadas de uma partida.
-pub fn total_rounds(cycles: u32, player_count: usize) -> u32 {
-    cycles.max(1) * player_count.max(1) as u32
-}
+pub const INITIAL_WORD_STOCK: usize = 24;
+pub const REFILL_WORD_THRESHOLD: usize = 8;
 
 /// Próximo desenhista seguindo a ordem rotativa, pulando quem saiu ou está
 /// desconectado. Devolve `None` quando ninguém está apto.
@@ -47,6 +42,8 @@ pub fn next_drawer(
 fn revealable_indices(round: &ActiveRound) -> Vec<usize> {
     round
         .word
+        .as_deref()
+        .unwrap_or_default()
         .chars()
         .enumerate()
         .filter(|(index, character)| {
@@ -56,29 +53,33 @@ fn revealable_indices(round: &ActiveRound) -> Vec<usize> {
         .collect()
 }
 
-/// Sorteia uma letra ainda oculta, preservando ao menos metade da palavra
-/// escondida.
+/// Sorteia uma letra ainda oculta.
 pub fn pick_reveal_index(round: &ActiveRound) -> Option<usize> {
-    let letters = round.word.chars().filter(|c| c.is_alphanumeric()).count();
-    let max_reveals = letters.saturating_sub(1) / 2;
-    if round.revealed_indices.len() >= max_reveals {
-        return None;
-    }
-
     let candidates = revealable_indices(round);
     candidates.choose(&mut rand::thread_rng()).copied()
 }
 
-/// Quantas dicas já deveriam ter sido reveladas neste ponto da rodada.
-pub fn expected_reveals(elapsed_ms: u64, duration_ms: u64) -> usize {
-    if duration_ms == 0 {
+pub fn first_letter_index(round: &ActiveRound) -> Option<usize> {
+    round
+        .word
+        .as_deref()
+        .unwrap_or_default()
+        .chars()
+        .enumerate()
+        .find(|(_, character)| character.is_alphanumeric())
+        .map(|(index, _)| index)
+}
+
+/// Regra oficial: a quantidade cresce com o tamanho da palavra, limitada a 9.
+pub fn max_hints(word: &str) -> u32 {
+    let letters = word
+        .chars()
+        .filter(|character| character.is_alphanumeric())
+        .count();
+    if letters == 0 {
         return 0;
     }
-    let fraction = elapsed_ms as f64 / duration_ms as f64;
-    HINT_REVEAL_FRACTIONS
-        .iter()
-        .filter(|threshold| fraction >= **threshold)
-        .count()
+    (1 + (letters.saturating_sub(1) / 2)).min(9) as u32
 }
 
 #[cfg(test)]
@@ -89,13 +90,6 @@ mod tests {
         let mut player = Player::new(nickname.to_string());
         player.connected = connected;
         player
-    }
-
-    #[test]
-    fn total_rounds_multiplies_cycles_by_players() {
-        assert_eq!(total_rounds(2, 4), 8);
-        assert_eq!(total_rounds(0, 3), 3);
-        assert_eq!(total_rounds(3, 0), 3);
     }
 
     #[test]
@@ -140,10 +134,10 @@ mod tests {
     }
 
     #[test]
-    fn reveals_follow_elapsed_fractions() {
-        assert_eq!(expected_reveals(0, 90_000), 0);
-        assert_eq!(expected_reveals(45_000, 90_000), 1);
-        assert_eq!(expected_reveals(80_000, 90_000), 2);
-        assert_eq!(expected_reveals(10, 0), 0);
+    fn hint_limit_depends_on_letter_count_and_never_exceeds_nine() {
+        assert_eq!(max_hints("oi"), 1);
+        assert_eq!(max_hints("gato"), 2);
+        assert_eq!(max_hints("guarda-chuva"), 6);
+        assert_eq!(max_hints(&"a".repeat(40)), 9);
     }
 }

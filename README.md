@@ -20,9 +20,14 @@ A IA não gera imagem nenhuma — quem desenha é você.
 
 1. Um jogador cria a sala e informa o tema.
 2. A IA gera as palavras (o servidor valida tudo e nunca repete nenhuma).
-3. A cada rodada um jogador vira o desenhista e recebe a palavra em segredo.
-4. Os outros tentam adivinhar pelo chat; quem acerta mais rápido faz mais pontos.
-5. No fim da partida sai o pódio — e o líder decide se a sala continua ou acaba.
+3. A cada rodada um jogador tem 10 segundos para escolher entre duas palavras
+   secretas; se não escolher, perde a vez.
+4. Durante o desenho, ele pode dar dicas manuais que revelam tamanho e letras,
+   reduzindo em um ponto o valor da rodada.
+5. Os outros tentam adivinhar pelo chat. A pontuação cai pela ordem dos acertos,
+   seguindo as regras do Gartic.
+6. Quem alcançar a meta de pontos vence; a resposta ainda fica 8 segundos no
+   quadro antes do pódio.
 
 Salas são **temporárias por definição**. Nada é salvo: sem histórico, sem
 estatística, sem ranking permanente, sem conta de usuário. Quando a sala acaba,
@@ -113,10 +118,10 @@ docker compose up --build
 ## Testes e verificações
 
 ```bash
-# Backend — 70 testes (pontuação, normalização, máquina de estados, permissões...)
+# Backend — 83 testes (pontuação, escolhas, dicas, máquina de estados, permissões...)
 cd apps/server && cargo test && cargo clippy --all-targets
 
-# Frontend — 44 testes (schemas Zod, reducer, views, mapeamento model → view)
+# Frontend — 55 testes (schemas Zod, reducer, views, mapeamento model → view)
 cd apps/web && npm test && npx tsc -b && npm run lint
 ```
 
@@ -154,16 +159,17 @@ vive num `DashMap` em memória. Reiniciar o servidor encerra todas as salas — 
 isso é aceitável por definição do produto.
 
 **Um ticker global de 250 ms controla o tempo.** Em vez de espalhar timers, um
-único loop percorre as salas e aplica todos os prazos: preparação, cronômetro da
-rodada, dicas progressivas, resultados, os 60 s de decisão do líder, tolerância
-de reconexão e limpeza de salas ociosas. O navegador só recebe instantes
-absolutos e o `serverTime` para corrigir o próprio relógio.
+único loop percorre as salas e aplica todos os prazos: escolha da palavra,
+cronômetro da rodada, reposição do estoque, resultados, os 60 s de decisão do
+líder, tolerância de reconexão e limpeza de salas ociosas. O navegador só recebe
+instantes absolutos e o `serverTime` para corrigir o próprio relógio.
 
-**A palavra secreta é tratada como segredo de verdade.** Ela sai do servidor em
-apenas dois eventos: `round.secret_word` (privado, só para o desenhista) e
-`round.ended` (depois que a rodada acabou). Não aparece em snapshot, log, erro
-nem `sessionStorage`. E se o desenhista tentar escrevê-la no chat, a mensagem é
-bloqueada antes de virar evento público.
+**A palavra secreta é tratada como segredo de verdade.** As duas opções saem
+somente em `round.word_choices`, privado ao desenhista. Depois da escolha, a
+palavra sai em `round.secret_word` (também privado) e em `round.ended` (quando a
+rodada acabou). Nada disso aparece em snapshot, log, erro ou `sessionStorage`.
+Se o desenhista tentar escrever a resposta no chat, a mensagem é bloqueada antes
+de virar evento público.
 
 **A IA é uma dependência substituível.** Todo o jogo conversa com o
 `trait WordGenerator`; OpenAI, Anthropic e o gerador local são apenas

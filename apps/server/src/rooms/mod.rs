@@ -2,7 +2,7 @@ pub mod cleanup;
 pub mod manager;
 pub mod state_machine;
 
-use crate::{rooms::state_machine::SideEffect, state::AppState};
+use crate::{game::guesses::dedupe_key, rooms::state_machine::SideEffect, state::AppState};
 
 /// Executa os efeitos colaterais devolvidos pela máquina de estados.
 /// Nada aqui roda com o lock da sala em mãos.
@@ -49,10 +49,11 @@ async fn generate_words_task(
     previously_used: Vec<String>,
 ) {
     // Se a sala sumir durante a chamada, o resultado é simplesmente descartado.
-    let used_keys = match state.rooms.get(&room_id) {
+    let mut used_keys = match state.rooms.get(&room_id) {
         Some(shared) => shared.lock().used_words_normalized.clone(),
         None => return,
     };
+    used_keys.extend(previously_used.iter().map(|word| dedupe_key(word)));
 
     tracing::info!(room_id = %room_id, amount, "solicitando palavras à IA");
 

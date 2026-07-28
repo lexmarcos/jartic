@@ -21,6 +21,9 @@ export type RoomState = {
   snapshot: RoomSnapshot | null;
   chat: ChatMessage[];
   secretWord: string | null;
+  maxHints: number;
+  wordChoices: ServerEventOf<'round.word_choices'> | null;
+  notice: string | null;
   guessFeedback: GuessFeedback | null;
   roundResult: ServerEventOf<'round.ended'> | null;
   gameResult: ServerEventOf<'game.ended'> | null;
@@ -34,7 +37,8 @@ export type RoomState = {
 export type RoomAction =
   | { type: 'connection'; status: ConnectionStatus }
   | { type: 'server-event'; event: ServerEvent }
-  | { type: 'dismiss-error' };
+  | { type: 'dismiss-error' }
+  | { type: 'dismiss-notice' };
 
 /** Eventos de desenho entregues fora do reducer, direto ao canvas. */
 export type DrawingEvent =
@@ -50,4 +54,5 @@ export type RoomConnection = RoomState & {
   send: (event: ClientEvent) => void;
   subscribeToDrawing: (listener: DrawingListener) => () => void;
   dismissError: () => void;
+  dismissNotice: () => void;
 };

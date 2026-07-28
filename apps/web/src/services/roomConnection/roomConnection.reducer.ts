@@ -9,6 +9,9 @@ export const initialRoomState: RoomState = {
   snapshot: null,
   chat: [],
   secretWord: null,
+  maxHints: 0,
+  wordChoices: null,
+  notice: null,
   guessFeedback: null,
   roundResult: null,
   gameResult: null,
@@ -49,6 +52,9 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
     case 'dismiss-error':
       return { ...state, lastError: null };
 
+    case 'dismiss-notice':
+      return { ...state, notice: null };
+
     case 'server-event': {
       const { event } = action;
       if (state.processedEventIds.includes(event.eventId)) {
@@ -74,6 +80,7 @@ function applyEvent(
   switch (event.type) {
     case 'room.snapshot': {
       const { snapshot } = event;
+      const sameRound = state.snapshot?.round?.id === snapshot.round?.id;
       const keepRoundResult =
         snapshot.room.status === 'roundResults' ? state.roundResult : null;
       const keepGameResult = snapshot.room.status === 'gameResults' ? state.gameResult : null;
@@ -82,7 +89,12 @@ function applyEvent(
         ...state,
         snapshot,
         chat: snapshot.chat.slice(-MAX_CHAT),
-        secretWord: snapshot.you.isDrawer ? state.secretWord : null,
+        secretWord: snapshot.you.isDrawer && sameRound ? state.secretWord : null,
+        maxHints: snapshot.you.isDrawer && sameRound ? state.maxHints : 0,
+        wordChoices:
+          snapshot.you.isDrawer && sameRound && snapshot.round?.phase === 'choosing'
+            ? state.wordChoices
+            : null,
         roundResult: keepRoundResult,
         gameResult: keepGameResult,
         serverOffsetMs: snapshot.serverTime - Date.now(),
@@ -122,17 +134,33 @@ function applyEvent(
     case 'game.started':
       return withSnapshot({ ...state, gameResult: null, roundResult: null }, (snapshot) => ({
         ...snapshot,
-        room: { ...snapshot.room, totalRounds: event.totalRounds },
+        room: {
+          ...snapshot.room,
+          settings: { ...snapshot.room.settings, scoreTarget: event.scoreTarget },
+        },
       }));
 
-    case 'round.started':
+    case 'round.started': {
+      const isCurrentDrawer = state.snapshot?.you.id === event.round.drawerId;
+      const sameRound = state.snapshot?.round?.id === event.round.id;
       return withSnapshot(
         {
           ...state,
           roundResult: null,
           guessFeedback: null,
           serverOffsetMs: event.serverTime - Date.now(),
-          secretWord: state.snapshot?.you.id === event.round.drawerId ? state.secretWord : null,
+          secretWord:
+            isCurrentDrawer && sameRound && event.round.phase === 'drawing'
+              ? state.secretWord
+              : null,
+          maxHints:
+            isCurrentDrawer && sameRound && event.round.phase === 'drawing'
+              ? state.maxHints
+              : 0,
+          wordChoices:
+            isCurrentDrawer && sameRound && event.round.phase === 'choosing'
+              ? state.wordChoices
+              : null,
         },
         (snapshot) => ({
           ...snapshot,
@@ -152,15 +180,64 @@ function applyEvent(
           },
         }),
       );
+    }
+
+    case 'round.word_choices':
+      if (
+        !state.snapshot?.you.isDrawer ||
+        state.snapshot.round?.id !== event.roundId ||
+        state.snapshot.round.phase !== 'choosing'
+      ) {
+        return state;
+      }
+      return { ...state, wordChoices: event };
 
     case 'round.secret_word':
-      return { ...state, secretWord: event.word };
+      if (
+        !state.snapshot?.you.isDrawer ||
+        state.snapshot.round?.id !== event.roundId ||
+        state.snapshot.round.phase !== 'drawing'
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        secretWord: event.word,
+        maxHints: event.maxHints,
+        wordChoices: null,
+      };
 
     case 'round.hint':
       return withSnapshot(state, (snapshot) =>
         snapshot.round && snapshot.round.id === event.roundId
-          ? { ...snapshot, round: { ...snapshot.round, wordPattern: event.wordPattern } }
+          ? {
+              ...snapshot,
+              round: {
+                ...snapshot.round,
+                hintCount: event.hintNumber,
+                roundValue: event.roundValue,
+                ...(event.wordLength !== undefined ? { wordLength: event.wordLength } : {}),
+                ...(event.wordPattern !== undefined ? { wordPattern: event.wordPattern } : {}),
+              },
+            }
           : snapshot,
+      );
+
+    case 'round.skipped':
+      return withSnapshot(
+        {
+          ...state,
+          notice: `${event.drawerName} perdeu a vez por não escolher a palavra a tempo.`,
+          wordChoices: null,
+          secretWord: null,
+          maxHints: 0,
+          serverOffsetMs: event.serverTime - Date.now(),
+        },
+        (snapshot) => ({
+          ...snapshot,
+          round: snapshot.round?.id === event.roundId ? null : snapshot.round,
+          you: { ...snapshot.you, isDrawer: false },
+        }),
       );
 
     case 'chat.message':
@@ -184,6 +261,14 @@ function applyEvent(
         ...snapshot,
         players: event.players,
         scoreboard: event.scoreboard,
+        round: snapshot.round
+          ? {
+              ...snapshot.round,
+              correctCount: event.players.filter(
+                (player) => player.hasGuessed && player.id !== snapshot.round?.drawerId,
+              ).length,
+            }
+          : null,
       }));
 
     case 'round.ended':
@@ -192,6 +277,8 @@ function applyEvent(
           ...state,
           roundResult: event,
           secretWord: null,
+          maxHints: 0,
+          wordChoices: null,
           serverOffsetMs: event.serverTime - Date.now(),
         },
         (snapshot) => ({
@@ -214,6 +301,8 @@ function applyEvent(
           gameResult: event,
           roundResult: null,
           secretWord: null,
+          maxHints: 0,
+          wordChoices: null,
           serverOffsetMs: event.serverTime - Date.now(),
         },
         (snapshot) => ({

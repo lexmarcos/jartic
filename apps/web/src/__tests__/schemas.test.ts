@@ -19,7 +19,7 @@ describe('schemas de entrada', () => {
       nickname: 'Suel',
       theme: 'Bosses de Dark Souls 2',
       maxPlayers: 8,
-      cycles: 2,
+      scoreTarget: 120,
       roundDurationSeconds: 90,
       isPublic: true,
       allowJoinInProgress: false,
@@ -40,7 +40,7 @@ describe('schemas de entrada', () => {
       nickname: 'Suel',
       theme: 'Animais',
       maxPlayers: 8,
-      cycles: 2,
+      scoreTarget: 120,
       isPublic: true,
       allowJoinInProgress: false,
       language: 'pt-BR' as const,
@@ -55,6 +55,22 @@ describe('schemas de entrada', () => {
     expect(createRoomSchema.safeParse({ ...base, roundDurationSeconds: 90 }).success).toBe(
       true,
     );
+  });
+
+  it('mantém a meta de pontos entre 30 e 500', () => {
+    const base = {
+      nickname: 'Suel',
+      theme: 'Animais',
+      maxPlayers: 8,
+      roundDurationSeconds: 90,
+      isPublic: true,
+      allowJoinInProgress: false,
+      language: 'pt-BR' as const,
+    };
+
+    expect(createRoomSchema.safeParse({ ...base, scoreTarget: 29 }).success).toBe(false);
+    expect(createRoomSchema.safeParse({ ...base, scoreTarget: 120 }).success).toBe(true);
+    expect(createRoomSchema.safeParse({ ...base, scoreTarget: 501 }).success).toBe(false);
   });
 
   it('valida o tema novo do modal de continuação', () => {
@@ -120,5 +136,33 @@ describe('protocolo do servidor', () => {
     if (event?.type === 'draw.stroke') {
       expect(event.tool).toBe('rectangleFilled');
     }
+  });
+
+  it('decodifica opções privadas e dicas manuais', () => {
+    const choices = parseServerEvent(
+      JSON.stringify({
+        type: 'round.word_choices',
+        eventId: 'e3',
+        timestamp: 1,
+        roundId: 'r1',
+        choices: ['Tucano', 'Arara'],
+        choiceEndsAt: 10_000,
+      }),
+    );
+    expect(choices?.type).toBe('round.word_choices');
+
+    const hint = parseServerEvent(
+      JSON.stringify({
+        type: 'round.hint',
+        eventId: 'e4',
+        timestamp: 2,
+        roundId: 'r1',
+        hintNumber: 1,
+        revealed: '6 letras',
+        wordLength: 6,
+        roundValue: 9,
+      }),
+    );
+    expect(hint?.type).toBe('round.hint');
   });
 });

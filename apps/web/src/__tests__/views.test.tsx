@@ -29,7 +29,7 @@ const room = (overrides: Partial<RoomListItem> = {}): RoomListItem => ({
   playerCount: 2,
   maxPlayers: 8,
   joinable: true,
-  cycles: 2,
+  scoreTarget: 120,
   roundDurationSeconds: 90,
   allowJoinInProgress: false,
   ...overrides,
@@ -180,6 +180,13 @@ describe('controles do quadro', () => {
     canvasRef: createRef<HTMLCanvasElement>(),
     drawerName: 'Jhow',
     drawerWord: 'Tucano',
+    isDrawer: false,
+    roundPhase: 'drawing' as const,
+    hintDisplay: null,
+    wordChoices: null,
+    canRequestHint: false,
+    hintsUsed: 0,
+    maxHints: 3,
     roundResult: null,
     timerEndsAt: Date.now() + 30_000,
     timerTotalSeconds: 60,
@@ -198,6 +205,8 @@ describe('controles do quadro', () => {
     onUndo: vi.fn(),
     onRedo: vi.fn(),
     onClear: vi.fn(),
+    onChooseWord: vi.fn(),
+    onRequestHint: vi.fn(),
     onPointerDown: vi.fn(),
     onPointerMove: vi.fn(),
     onPointerUp: vi.fn(),
@@ -213,7 +222,7 @@ describe('controles do quadro', () => {
   });
 
   it('mostra as ferramentas para o desenhista', () => {
-    render(<GameCanvasView {...canvasProps} canDraw />);
+    render(<GameCanvasView {...canvasProps} canDraw isDrawer />);
 
     expect(screen.getByRole('button', { name: /Lápis/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Lata de tinta' })).toBeInTheDocument();
@@ -221,6 +230,55 @@ describe('controles do quadro', () => {
     expect(screen.getByRole('button', { name: 'Limpar' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Desfazer/ })).toBeDisabled();
     expect(screen.getByLabelText('Sua palavra: Tucano')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dica (-1 pt)' })).toBeDisabled();
+  });
+
+  it('mostra as duas opções somente ao desenhista durante a escolha', async () => {
+    const onChooseWord = vi.fn();
+    const { rerender } = render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        isDrawer
+        roundPhase="choosing"
+        wordChoices={['Tucano', 'Arara']}
+        onChooseWord={onChooseWord}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Lápis' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Arara' }));
+    expect(onChooseWord).toHaveBeenCalledWith(1);
+
+    rerender(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        isDrawer={false}
+        roundPhase="choosing"
+        wordChoices={null}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Jhow está escolhendo');
+    expect(screen.queryByRole('button', { name: 'Tucano' })).not.toBeInTheDocument();
+  });
+
+  it('mostra a dica no topo e permite pedi-la antes do primeiro acerto', async () => {
+    const onRequestHint = vi.fn();
+    render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw
+        isDrawer
+        hintDisplay="6 letras"
+        canRequestHint
+        onRequestHint={onRequestHint}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Dica6 letras');
+    await userEvent.click(screen.getByRole('button', { name: 'Dica (-1 pt)' }));
+    expect(onRequestHint).toHaveBeenCalledOnce();
   });
 
   it('revela a resposta dentro do quadro no intervalo', () => {

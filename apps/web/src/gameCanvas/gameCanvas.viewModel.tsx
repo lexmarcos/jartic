@@ -10,8 +10,15 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       containerRef={model.containerRef}
       canvasRef={model.canvasRef}
       canDraw={props.canDraw}
+      isDrawer={props.isDrawer}
+      roundPhase={props.roundPhase}
       drawerName={props.drawerName}
       drawerWord={props.drawerWord}
+      hintDisplay={props.hintDisplay}
+      wordChoices={props.wordChoices}
+      canRequestHint={props.canRequestHint}
+      hintsUsed={props.hintsUsed}
+      maxHints={props.maxHints}
       roundResult={props.roundResult}
       timerEndsAt={props.timerEndsAt}
       timerTotalSeconds={props.timerTotalSeconds}
@@ -30,6 +37,8 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       onUndo={model.handleUndo}
       onRedo={model.handleRedo}
       onClear={model.handleClear}
+      onChooseWord={props.onChooseWord}
+      onRequestHint={props.onRequestHint}
       onPointerDown={model.handlePointerDown}
       onPointerMove={model.handlePointerMove}
       onPointerUp={model.handlePointerUp}

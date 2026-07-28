@@ -1,19 +1,34 @@
 import type { RefObject } from 'react';
 
-import type { ClientEvent, DrawTool, ServerEventOf, Stroke } from '../services/protocol/events';
+import type {
+  ClientEvent,
+  DrawTool,
+  RoundPhase,
+  ServerEventOf,
+  Stroke,
+} from '../services/protocol/events';
 import type { DrawingListener } from '../services/roomConnection/roomConnection.types';
 
 export type GameCanvasProps = {
   /** Somente o desenhista da rodada consegue riscar a tela. */
   canDraw: boolean;
+  isDrawer: boolean;
+  roundPhase: RoundPhase | null;
   drawerName: string | null;
   drawerWord: string | null;
+  hintDisplay: string | null;
+  wordChoices: readonly [string, string] | null;
+  canRequestHint: boolean;
+  hintsUsed: number;
+  maxHints: number;
   roundResult: ServerEventOf<'round.ended'> | null;
   timerEndsAt: number | null;
   timerTotalSeconds: number;
   serverOffsetMs: number;
   send: (event: ClientEvent) => void;
   subscribeToDrawing: (listener: DrawingListener) => () => void;
+  onChooseWord: (choiceIndex: number) => void;
+  onRequestHint: () => void;
 };
 
 export const DRAW_TOOLS = [
@@ -55,8 +70,15 @@ export type GameCanvasViewProps = {
   containerRef: RefObject<HTMLDivElement>;
   canvasRef: RefObject<HTMLCanvasElement>;
   canDraw: boolean;
+  isDrawer: boolean;
+  roundPhase: RoundPhase | null;
   drawerName: string | null;
   drawerWord: string | null;
+  hintDisplay: string | null;
+  wordChoices: readonly [string, string] | null;
+  canRequestHint: boolean;
+  hintsUsed: number;
+  maxHints: number;
   roundResult: ServerEventOf<'round.ended'> | null;
   timerEndsAt: number | null;
   timerTotalSeconds: number;
@@ -75,6 +97,8 @@ export type GameCanvasViewProps = {
   onUndo: () => void;
   onRedo: () => void;
   onClear: () => void;
+  onChooseWord: (choiceIndex: number) => void;
+  onRequestHint: () => void;
   onPointerDown: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerMove: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerUp: (event: React.PointerEvent<HTMLCanvasElement>) => void;

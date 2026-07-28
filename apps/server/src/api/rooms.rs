@@ -13,8 +13,8 @@ use crate::{
 fn default_max_players() -> usize {
     8
 }
-fn default_cycles() -> u32 {
-    2
+fn default_score_target() -> u32 {
+    120
 }
 fn default_duration() -> u32 {
     90
@@ -34,8 +34,8 @@ pub struct CreateRoomRequest {
     pub theme: String,
     #[serde(default = "default_max_players")]
     pub max_players: usize,
-    #[serde(default = "default_cycles")]
-    pub cycles: u32,
+    #[serde(default = "default_score_target")]
+    pub score_target: u32,
     #[serde(default = "default_duration")]
     pub round_duration_seconds: u32,
     #[serde(default = "default_public")]
@@ -76,7 +76,7 @@ pub async fn create_room(
         room_name: payload.room_name,
         theme: payload.theme,
         max_players: payload.max_players,
-        cycles: payload.cycles,
+        score_target: payload.score_target,
         round_duration_seconds: payload.round_duration_seconds,
         is_public: payload.is_public,
         allow_join_in_progress: payload.allow_join_in_progress,

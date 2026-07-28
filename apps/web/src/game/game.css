@@ -61,6 +61,11 @@
   color: var(--color-muted);
 }
 
+.game__round-stats {
+  display: flex;
+  gap: 16px;
+}
+
 .game__round span {
   font-size: 0.62rem;
   font-weight: bold;

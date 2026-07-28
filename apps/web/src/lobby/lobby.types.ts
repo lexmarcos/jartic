@@ -19,7 +19,7 @@ export type LobbyViewProps = {
   onFinishRoom: () => void;
   onKick: (playerId: string) => void;
   onChangeSetting: (
-    field: 'cycles' | 'roundDurationSeconds' | 'maxPlayers',
+    field: 'scoreTarget' | 'roundDurationSeconds' | 'maxPlayers',
     value: number,
   ) => void;
   onToggleSetting: (field: 'isPublic' | 'allowJoinInProgress', value: boolean) => void;

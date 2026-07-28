@@ -46,7 +46,6 @@ pub fn build_snapshot(room: &Room, player_id: &str) -> RoomSnapshot {
             leader_id: room.leader_id.clone(),
             settings: room.settings.clone(),
             round_number: room.round_number,
-            total_rounds: room.total_rounds,
         },
         players: room.public_players(),
         you: SelfView {
@@ -63,6 +62,41 @@ pub fn build_snapshot(room: &Room, player_id: &str) -> RoomSnapshot {
         chat: room.chat.iter().cloned().collect(),
         strokes,
         generation_error: room.generation_error.clone(),
+    }
+}
+
+pub fn send_private_round_state(room: &Room, player_id: &str) {
+    if !room.is_drawer(player_id) {
+        return;
+    }
+    let Some(round) = room.round.as_ref() else {
+        return;
+    };
+    match round.phase {
+        RoundPhase::Choosing => {
+            if let Some(choice_ends_at) = round.choice_ends_at {
+                room.send_to(
+                    player_id,
+                    ServerEvent::RoundWordChoices {
+                        round_id: round.id.clone(),
+                        choices: round.word_choices.clone(),
+                        choice_ends_at,
+                    },
+                );
+            }
+        }
+        RoundPhase::Drawing => {
+            if let Some(word) = round.word.clone() {
+                room.send_to(
+                    player_id,
+                    ServerEvent::SecretWord {
+                        round_id: round.id.clone(),
+                        word,
+                        max_hints: round.max_hints,
+                    },
+                );
+            }
+        }
     }
 }
 
@@ -113,15 +147,7 @@ fn dispatch(
                 },
             );
 
-            if room.is_drawer(player_id) {
-                if let Some(round) = room.round.as_ref() {
-                    let event = ServerEvent::SecretWord {
-                        round_id: round.id.clone(),
-                        word: round.word.clone(),
-                    };
-                    room.send_to(player_id, event);
-                }
-            }
+            send_private_round_state(room, player_id);
         }
 
         ClientEvent::LeaveRoom => {
@@ -165,6 +191,23 @@ fn dispatch(
                 return Vec::new();
             };
             state_machine::handle_message(room, player_id, &clean);
+        }
+
+        ClientEvent::ChooseWord {
+            round_id,
+            choice_index,
+        } => {
+            if let Err((code, message)) =
+                state_machine::choose_word(room, player_id, &round_id, choice_index)
+            {
+                deny(room, player_id, code, message);
+            }
+        }
+
+        ClientEvent::RequestHint { round_id } => {
+            if let Err((code, message)) = state_machine::request_hint(room, player_id, &round_id) {
+                deny(room, player_id, code, message);
+            }
         }
 
         ClientEvent::DrawStroke {
@@ -243,7 +286,13 @@ fn dispatch(
         }
 
         ClientEvent::ClearCanvas => {
-            if !room.is_drawer(player_id) {
+            if !room.is_drawer(player_id)
+                || room
+                    .round
+                    .as_ref()
+                    .map(|round| round.phase != RoundPhase::Drawing)
+                    .unwrap_or(true)
+            {
                 return Vec::new();
             }
             let round_id = match room.round.as_mut() {
@@ -258,7 +307,13 @@ fn dispatch(
         }
 
         ClientEvent::UndoStroke { stroke_id } => {
-            if !room.is_drawer(player_id) {
+            if !room.is_drawer(player_id)
+                || room
+                    .round
+                    .as_ref()
+                    .map(|round| round.phase != RoundPhase::Drawing)
+                    .unwrap_or(true)
+            {
                 return Vec::new();
             }
             let round_id = match room.round.as_mut() {
@@ -322,8 +377,8 @@ fn dispatch(
                 room.settings.max_players =
                     value.clamp(room.players.len().max(2), state.config.max_players_per_room);
             }
-            if let Some(value) = settings.cycles {
-                room.settings.cycles = value.clamp(1, 6);
+            if let Some(value) = settings.score_target {
+                room.settings.score_target = value.clamp(30, 500);
             }
             if let Some(value) = settings.round_duration_seconds {
                 room.settings.round_duration_seconds = value.clamp(30, 180);
@@ -394,7 +449,7 @@ mod tests {
                 room_name: "Sala".into(),
                 theme: "Animais".into(),
                 max_players: 8,
-                cycles: 1,
+                score_target: 120,
                 round_duration_seconds: 60,
                 is_public: true,
                 allow_join_in_progress: false,

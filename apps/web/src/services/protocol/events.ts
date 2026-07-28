@@ -17,7 +17,7 @@ export const roomStatusSchema = z.enum([
 ]);
 export type RoomStatus = z.infer<typeof roomStatusSchema>;
 
-export const roundPhaseSchema = z.enum(['preparing', 'drawing']);
+export const roundPhaseSchema = z.enum(['choosing', 'drawing']);
 export type RoundPhase = z.infer<typeof roundPhaseSchema>;
 
 export const drawToolSchema = z.enum([
@@ -90,10 +90,12 @@ export const publicRoundSchema = z.object({
   drawerId: z.string(),
   drawerName: z.string(),
   phase: roundPhaseSchema,
-  wordPattern: z.string(),
-  wordLength: z.number(),
-  prepEndsAt: z.number(),
-  endsAt: z.number(),
+  wordPattern: z.string().optional(),
+  wordLength: z.number().optional(),
+  hintCount: z.number().optional(),
+  roundValue: z.number().optional(),
+  choiceEndsAt: z.number().optional(),
+  endsAt: z.number().optional(),
   durationSeconds: z.number(),
   correctCount: z.number(),
 });
@@ -101,7 +103,7 @@ export type PublicRound = z.infer<typeof publicRoundSchema>;
 
 export const roomSettingsSchema = z.object({
   maxPlayers: z.number(),
-  cycles: z.number(),
+  scoreTarget: z.number(),
   roundDurationSeconds: z.number(),
   isPublic: z.boolean(),
   allowJoinInProgress: z.boolean(),
@@ -119,7 +121,6 @@ export const publicRoomSchema = z.object({
   leaderId: z.string(),
   settings: roomSettingsSchema,
   roundNumber: z.number(),
-  totalRounds: z.number(),
 });
 export type PublicRoom = z.infer<typeof publicRoomSchema>;
 
@@ -149,7 +150,7 @@ export type RoomSnapshot = z.infer<typeof roomSnapshotSchema>;
 export const guessOutcomeSchema = z.enum(['correct', 'close', 'wrong', 'blocked']);
 export type GuessOutcome = z.infer<typeof guessOutcomeSchema>;
 
-export const roundEndReasonSchema = z.enum(['timeUp', 'everyone', 'drawerLeft']);
+export const roundEndReasonSchema = z.enum(['timeUp', 'everyone', 'drawerLeft', 'scoreTarget']);
 export const roomClosedReasonSchema = z.enum([
   'leaderFinished',
   'decisionTimeout',
@@ -206,7 +207,7 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   z.object({
     ...envelope,
     type: z.literal('game.started'),
-    totalRounds: z.number(),
+    scoreTarget: z.number(),
     serverTime: z.number(),
   }),
   z.object({
@@ -218,15 +219,35 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     ...envelope,
+    type: z.literal('round.word_choices'),
+    roundId: z.string(),
+    choices: z.tuple([z.string(), z.string()]),
+    choiceEndsAt: z.number(),
+  }),
+  z.object({
+    ...envelope,
     type: z.literal('round.secret_word'),
     roundId: z.string(),
     word: z.string(),
+    maxHints: z.number(),
   }),
   z.object({
     ...envelope,
     type: z.literal('round.hint'),
     roundId: z.string(),
-    wordPattern: z.string(),
+    hintNumber: z.number(),
+    revealed: z.string(),
+    wordLength: z.number().optional(),
+    wordPattern: z.string().optional(),
+    roundValue: z.number(),
+  }),
+  z.object({
+    ...envelope,
+    type: z.literal('round.skipped'),
+    roundId: z.string(),
+    drawerId: z.string(),
+    drawerName: z.string(),
+    serverTime: z.number(),
   }),
   z.object({
     ...envelope,
@@ -276,6 +297,7 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   z.object({
     ...envelope,
     type: z.literal('game.ended'),
+    winnerId: z.string(),
     podium: z.array(scoreEntrySchema),
     scoreboard: z.array(scoreEntrySchema),
     decisionEndsAt: z.number(),
@@ -313,6 +335,8 @@ export type ClientEvent =
   | { type: 'leave_room' }
   | { type: 'start_game' }
   | { type: 'submit_guess'; text: string }
+  | { type: 'choose_word'; roundId: string; choiceIndex: number }
+  | { type: 'request_hint'; roundId: string }
   | { type: 'chat_message'; text: string }
   | {
       type: 'draw.stroke';
@@ -329,7 +353,7 @@ export type ClientEvent =
       type: 'update_settings';
       settings: Partial<{
         maxPlayers: number;
-        cycles: number;
+        scoreTarget: number;
         roundDurationSeconds: number;
         isPublic: boolean;
         allowJoinInProgress: boolean;

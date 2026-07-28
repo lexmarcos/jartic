@@ -43,6 +43,7 @@ export function useRoomConnectionModel(
   }, []);
 
   const dismissError = useCallback(() => dispatch({ type: 'dismiss-error' }), []);
+  const dismissNotice = useCallback(() => dispatch({ type: 'dismiss-notice' }), []);
 
   const token = session?.sessionToken ?? null;
 
@@ -138,7 +139,7 @@ export function useRoomConnectionModel(
   }, [roomId, token]);
 
   return useMemo(
-    () => ({ ...state, roomId, send, subscribeToDrawing, dismissError }),
-    [state, roomId, send, subscribeToDrawing, dismissError],
+    () => ({ ...state, roomId, send, subscribeToDrawing, dismissError, dismissNotice }),
+    [state, roomId, send, subscribeToDrawing, dismissError, dismissNotice],
   );
 }

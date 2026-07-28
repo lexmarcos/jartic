@@ -36,7 +36,8 @@ Todo evento **do servidor** carrega:
 
 Eventos com prazo trazem também `serverTime`, para o cliente medir seu próprio
 desvio de relógio. **Nenhum prazo é calculado no navegador**: o servidor envia o
-instante final absoluto (`endsAt`, `prepEndsAt`, `phaseEndsAt`, `decisionEndsAt`).
+instante final absoluto (`choiceEndsAt`, `endsAt`, `phaseEndsAt`,
+`decisionEndsAt`).
 
 ## Eventos do cliente → servidor
 
@@ -46,6 +47,8 @@ instante final absoluto (`endsAt`, `prepEndsAt`, `phaseEndsAt`, `decisionEndsAt`
 | `leave_room` | — | qualquer | Sai da sala definitivamente |
 | `start_game` | — | **líder** | Inicia a partida (mínimo 2 conectados) |
 | `submit_guess` | `text` | qualquer | Palpite durante a rodada |
+| `choose_word` | `roundId`, `choiceIndex` | **desenhista** | Escolhe uma das duas opções privadas |
+| `request_hint` | `roundId` | **desenhista** | Dá uma dica manual antes do primeiro acerto |
 | `chat_message` | `text` | qualquer | Mensagem de chat |
 | `draw.stroke` | `strokeId`, `color`, `width`, `tool`, `points[]` | **desenhista** | Lote de pontos do traço |
 | `draw.clear` | — | **desenhista** | Limpa o quadro |
@@ -71,12 +74,15 @@ palpite, acerto ou conversa, conforme a fase e a situação do jogador.
 | Pontos por rodada | 250 000 |
 | Tamanho da mensagem | `MAX_CHAT_MESSAGE_LENGTH` (200) |
 | Cor | apenas `#rrggbb` |
+| Meta de pontos | inteiro de 30 a 500 |
+| Escolha da palavra | 10 s |
+| Dicas | `min(9, 1 + floor((letras - 1) / 2))` |
+| Espessura | 1 a 72 |
+| Coordenadas | normalizadas, limitadas a `0..=1` |
 
 `tool` aceita `pen`, `eraser`, `fill`, `line`, `rectangle`,
 `rectangleFilled`, `circle` e `triangle`. Formas usam o primeiro e o último
 ponto como limites; `fill` usa um único ponto como origem do preenchimento.
-| Espessura | 1 a 72 |
-| Coordenadas | normalizadas, limitadas a `0..=1` |
 
 Eventos com `type` desconhecido ou payload inválido são descartados
 silenciosamente (com log em nível `debug`).
@@ -105,17 +111,35 @@ silenciosamente (com log em nível `debug`).
 
 | `type` | Conteúdo |
 | --- | --- |
-| `game.started` | `totalRounds`, `serverTime` |
+| `game.started` | `scoreTarget`, `serverTime` |
 | `round.started` | `round`, `players`, `serverTime` |
-| `round.secret_word` | `roundId`, `word` — **só para o desenhista** |
-| `round.hint` | `roundId`, `wordPattern` — não vai para o desenhista |
+| `round.word_choices` | `roundId`, `choices[2]`, `choiceEndsAt` — **só para o desenhista** |
+| `round.secret_word` | `roundId`, `word`, `maxHints` — **só para o desenhista** |
+| `round.hint` | `roundId`, `hintNumber`, `revealed`, `wordLength?`, `wordPattern?`, `roundValue` |
+| `round.skipped` | `roundId`, `drawerId`, `drawerName`, `serverTime` |
 | `round.ended` | `word`, `drawerId`, `drawerName`, `drawerPoints`, `hits[]`, `scoreboard`, `nextPhaseEndsAt` |
-| `game.ended` | `podium`, `scoreboard`, `decisionEndsAt`, `serverTime` |
+| `game.ended` | `winnerId`, `podium`, `scoreboard`, `decisionEndsAt`, `serverTime` |
 | `score.updated` | `scoreboard`, `players` |
 
-> `round.started` é emitido **duas vezes** por rodada: uma na fase `preparing` e
-> outra ao entrar em `drawing`. Os dois eventos carregam o mesmo `round.id`, e o
-> cliente os aplica de forma idempotente.
+> `round.started` é emitido **duas vezes** quando há escolha: primeiro na fase
+> `choosing`, sem `endsAt` nem qualquer informação sobre a palavra, e novamente
+> ao entrar em `drawing`. Os dois eventos carregam o mesmo `round.id`.
+
+`PublicRound` omite `wordLength` e `wordPattern` até que uma dica os revele.
+Durante `choosing`, expõe apenas `choiceEndsAt`; durante `drawing`, expõe
+`endsAt`. As duas opções nunca entram em snapshot ou evento público.
+
+### Pontuação e fim da partida
+
+A rodada vale `V = max(1, 10 - dicas)`. O primeiro acerto recebe `V`, o segundo
+`V - 1` e os demais continuam decrescendo até o mínimo de 1. No primeiro acerto,
+o desenhista recebe `V + 1`; em cada acerto adicional, recebe mais 2.
+
+Os dois créditos são aplicados na mesma transição. Quando alguém alcança
+`scoreTarget`, o desenho termina imediatamente, `round.ended` mantém a resposta
+no quadro por 8 s e só então `game.ended` abre o pódio. Se desenhista e
+palpiteiro cruzarem a meta juntos, vence quem ficou com mais pontos; no empate
+exato, vence o palpiteiro.
 
 ### Desenho
 
@@ -146,10 +170,13 @@ privado com os pontos.
 
 ```
 servidor                                          desenhista                 palpiteiros
-   │  round.started (phase: preparing) ─────────────────▶ ─────────────────────────▶
-   │  round.secret_word ────────────────────────────────▶
-   │                                    (4 s de preparação)
+   │  round.started (phase: choosing) ──────────────────▶ ─────────────────────────▶
+   │  round.word_choices ───────────────────────────────▶
+   │  ◀──────────────────────────── choose_word ────────
    │  round.started (phase: drawing) ───────────────────▶ ─────────────────────────▶
+   │  round.secret_word ────────────────────────────────▶
+   │  ◀──────────────────────────── request_hint ───────
+   │  round.hint ───────────────────────────────────────▶ ─────────────────────────▶
    │  ◀──────────────────────────────── draw.stroke ────
    │  draw.stroke ──────────────────────────────────────────────────────────────────▶
    │  ◀───────────────────────────────────────────────────────── submit_guess ──────

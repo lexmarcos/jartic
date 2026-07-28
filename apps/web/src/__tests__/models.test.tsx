@@ -17,7 +17,8 @@ const round: PublicRound = {
   phase: 'drawing',
   wordPattern: '_ _ _ _',
   wordLength: 6,
-  prepEndsAt: 1000,
+  hintCount: 2,
+  roundValue: 8,
   endsAt: 61000,
   durationSeconds: 60,
   correctCount: 0,
@@ -35,14 +36,13 @@ function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
       leaderId: 'p1',
       settings: {
         maxPlayers: 8,
-        cycles: 2,
+        scoreTarget: 120,
         roundDurationSeconds: 60,
         isPublic: true,
         allowJoinInProgress: false,
         language: 'pt-BR',
       },
       roundNumber: 2,
-      totalRounds: 4,
     },
     players: [],
     you: { id: 'p1', nickname: 'Suel', isLeader: true, isDrawer: false, hasGuessed: false },
@@ -64,6 +64,7 @@ function wrapperFor(connection: Partial<RoomConnection>) {
     send: vi.fn(),
     subscribeToDrawing: () => () => undefined,
     dismissError: vi.fn(),
+    dismissNotice: vi.fn(),
     ...connection,
   };
 
@@ -80,8 +81,8 @@ describe('useGameModel', () => {
   it('mostra a máscara para quem adivinha e a palavra para quem desenha', () => {
     const guesser = wrapperFor({ snapshot: snapshot(), secretWord: null });
     const asGuesser = renderHook(() => useGameModel(), { wrapper: guesser.Wrapper });
-    expect(asGuesser.result.current.wordDisplay).toBe('_ _ _ _');
-    expect(asGuesser.result.current.wordHelp).toBe('6 letras');
+    expect(asGuesser.result.current.wordDisplay).toBe('');
+    expect(asGuesser.result.current.hintDisplay).toBe('_ _ _ _');
 
     const drawer = wrapperFor({
       snapshot: snapshot({
@@ -129,12 +130,80 @@ describe('useGameModel', () => {
     });
     expect(alreadyCorrect.result.current.canGuess).toBe(false);
 
-    const preparing = renderHook(() => useGameModel(), {
+    const choosing = renderHook(() => useGameModel(), {
       wrapper: wrapperFor({
-        snapshot: snapshot({ round: { ...round, phase: 'preparing' } }),
+        snapshot: snapshot({
+          round: {
+            ...round,
+            phase: 'choosing',
+            wordPattern: undefined,
+            wordLength: undefined,
+            endsAt: undefined,
+            choiceEndsAt: 10_000,
+          },
+        }),
       }).Wrapper,
     });
-    expect(preparing.result.current.canGuess).toBe(false);
+    expect(choosing.result.current.canGuess).toBe(false);
+  });
+
+  it('envia a escolha e a solicitação de dica com a rodada atual', () => {
+    const drawing = wrapperFor({
+      snapshot: snapshot({
+        you: {
+          id: 'p2',
+          nickname: 'Jhow',
+          isLeader: false,
+          isDrawer: true,
+          hasGuessed: false,
+        },
+      }),
+      secretWord: 'Tucano',
+      maxHints: 3,
+    });
+    const asDrawer = renderHook(() => useGameModel(), { wrapper: drawing.Wrapper });
+    expect(asDrawer.result.current.canRequestHint).toBe(true);
+    asDrawer.result.current.handleRequestHint();
+    expect(drawing.value.send).toHaveBeenCalledWith({ type: 'request_hint', roundId: 'r1' });
+
+    const choosingRound: PublicRound = {
+      ...round,
+      phase: 'choosing',
+      wordPattern: undefined,
+      wordLength: undefined,
+      hintCount: undefined,
+      roundValue: undefined,
+      endsAt: undefined,
+      choiceEndsAt: 10_000,
+    };
+    const choosing = wrapperFor({
+      snapshot: snapshot({
+        you: {
+          id: 'p2',
+          nickname: 'Jhow',
+          isLeader: false,
+          isDrawer: true,
+          hasGuessed: false,
+        },
+        round: choosingRound,
+      }),
+      wordChoices: {
+        type: 'round.word_choices',
+        eventId: 'choices',
+        timestamp: 1,
+        roundId: 'r1',
+        choices: ['Tucano', 'Arara'],
+        choiceEndsAt: 10_000,
+      },
+    });
+    const choosingModel = renderHook(() => useGameModel(), { wrapper: choosing.Wrapper });
+    expect(choosingModel.result.current.wordChoices).toEqual(['Tucano', 'Arara']);
+    choosingModel.result.current.handleChooseWord(1);
+    expect(choosing.value.send).toHaveBeenCalledWith({
+      type: 'choose_word',
+      roundId: 'r1',
+      choiceIndex: 1,
+    });
   });
 
   it('escolhe o prazo certo para o cronômetro em cada fase', () => {

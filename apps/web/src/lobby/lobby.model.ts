@@ -55,7 +55,7 @@ export function useLobbyModel() {
   );
 
   const handleChangeSetting = useCallback(
-    (field: 'cycles' | 'roundDurationSeconds' | 'maxPlayers', value: number) => {
+    (field: 'scoreTarget' | 'roundDurationSeconds' | 'maxPlayers', value: number) => {
       if (!Number.isFinite(value)) return;
       connection.send({ type: 'update_settings', settings: { [field]: value } });
     },

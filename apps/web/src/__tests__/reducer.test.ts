@@ -18,14 +18,13 @@ function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
       leaderId: 'p1',
       settings: {
         maxPlayers: 8,
-        cycles: 2,
+        scoreTarget: 120,
         roundDurationSeconds: 90,
         isPublic: true,
         allowJoinInProgress: false,
         language: 'pt-BR',
       },
       roundNumber: 0,
-      totalRounds: 0,
     },
     players: [],
     you: { id: 'p1', nickname: 'Suel', isLeader: true, isDrawer: false, hasGuessed: false },
@@ -55,7 +54,6 @@ const round = {
   phase: 'drawing' as const,
   wordPattern: '_____',
   wordLength: 5,
-  prepEndsAt: 1000,
   endsAt: 61000,
   durationSeconds: 60,
   correctCount: 0,
@@ -125,9 +123,17 @@ describe('roomReducer', () => {
             isDrawer: true,
             hasGuessed: false,
           },
+          round: { ...round, drawerId: 'p2' },
         }),
       },
-      { type: 'round.secret_word', eventId: 'e2', timestamp: 2, roundId: 'r1', word: 'Tucano' },
+      {
+        type: 'round.secret_word',
+        eventId: 'e2',
+        timestamp: 2,
+        roundId: 'r1',
+        word: 'Tucano',
+        maxHints: 3,
+      },
     );
     expect(asDrawer.secretWord).toBe('Tucano');
 
@@ -165,18 +171,67 @@ describe('roomReducer', () => {
         eventId: 'e2',
         timestamp: 2,
         roundId: 'r1',
+        hintNumber: 2,
+        revealed: 'T____',
         wordPattern: 'T____',
+        roundValue: 8,
       },
       {
         type: 'round.hint',
         eventId: 'e3',
         timestamp: 3,
         roundId: 'outra-rodada',
+        hintNumber: 2,
+        revealed: 'XXXXX',
         wordPattern: 'XXXXX',
+        roundValue: 8,
       },
     );
 
     expect(state.snapshot?.round?.wordPattern).toBe('T____');
+  });
+
+  it('atualiza a quantidade de acertos que bloqueia novas dicas', () => {
+    const players = [
+      {
+        id: 'p1',
+        nickname: 'Suel',
+        score: 10,
+        roundScore: 10,
+        connected: true,
+        isLeader: true,
+        isDrawing: false,
+        hasGuessed: true,
+      },
+      {
+        id: 'p2',
+        nickname: 'Jhow',
+        score: 11,
+        roundScore: 11,
+        connected: true,
+        isLeader: false,
+        isDrawing: true,
+        hasGuessed: false,
+      },
+    ];
+    const state = apply(
+      initialRoomState,
+      {
+        type: 'room.snapshot',
+        eventId: 'e1',
+        timestamp: 1,
+        snapshot: snapshot({ round }),
+      },
+      {
+        type: 'score.updated',
+        eventId: 'e2',
+        timestamp: 2,
+        players,
+        scoreboard: [],
+      },
+    );
+
+    expect(state.snapshot?.round?.correctCount).toBe(1);
   });
 
   it('leva a sala para o pódio no fim da partida', () => {
@@ -187,6 +242,7 @@ describe('roomReducer', () => {
         type: 'game.ended',
         eventId: 'e2',
         timestamp: 2,
+        winnerId: 'p1',
         podium: [{ playerId: 'p1', nickname: 'Suel', score: 900, position: 1 }],
         scoreboard: [{ playerId: 'p1', nickname: 'Suel', score: 900, position: 1 }],
         decisionEndsAt: 60000,
@@ -197,6 +253,93 @@ describe('roomReducer', () => {
     expect(state.snapshot?.room.status).toBe('gameResults');
     expect(state.snapshot?.phaseEndsAt).toBe(60000);
     expect(state.gameResult?.podium).toHaveLength(1);
+    expect(state.gameResult?.winnerId).toBe('p1');
+  });
+
+  it('guarda opções somente para o desenhista da rodada de escolha', () => {
+    const choosingRound = {
+      ...round,
+      phase: 'choosing' as const,
+      wordPattern: undefined,
+      wordLength: undefined,
+      endsAt: undefined,
+      choiceEndsAt: 10_000,
+    };
+    const asDrawer = apply(
+      initialRoomState,
+      {
+        type: 'room.snapshot',
+        eventId: 'e1',
+        timestamp: 1,
+        snapshot: snapshot({
+          you: {
+            id: 'p2',
+            nickname: 'Jhow',
+            isLeader: false,
+            isDrawer: true,
+            hasGuessed: false,
+          },
+          round: choosingRound,
+        }),
+      },
+      {
+        type: 'round.word_choices',
+        eventId: 'e2',
+        timestamp: 2,
+        roundId: 'r1',
+        choices: ['Tucano', 'Arara'],
+        choiceEndsAt: 10_000,
+      },
+    );
+    expect(asDrawer.wordChoices?.choices).toEqual(['Tucano', 'Arara']);
+
+    const asGuesser = apply(
+      initialRoomState,
+      {
+        type: 'room.snapshot',
+        eventId: 'g1',
+        timestamp: 1,
+        snapshot: snapshot({ round: choosingRound }),
+      },
+      {
+        type: 'round.word_choices',
+        eventId: 'g2',
+        timestamp: 2,
+        roundId: 'r1',
+        choices: ['Tucano', 'Arara'],
+        choiceEndsAt: 10_000,
+      },
+    );
+    expect(asGuesser.wordChoices).toBeNull();
+  });
+
+  it('remove informações privadas e cria aviso quando a escolha expira', () => {
+    const state = apply(
+      {
+        ...initialRoomState,
+        secretWord: 'Segredo',
+        maxHints: 3,
+      },
+      {
+        type: 'room.snapshot',
+        eventId: 'e1',
+        timestamp: 1,
+        snapshot: snapshot({ round: { ...round, phase: 'choosing', choiceEndsAt: 10_000 } }),
+      },
+      {
+        type: 'round.skipped',
+        eventId: 'e2',
+        timestamp: 2,
+        roundId: 'r1',
+        drawerId: 'p2',
+        drawerName: 'Jhow',
+        serverTime: 2,
+      },
+    );
+
+    expect(state.snapshot?.round).toBeNull();
+    expect(state.secretWord).toBeNull();
+    expect(state.notice).toMatch(/Jhow perdeu a vez/);
   });
 
   it('registra o encerramento da sala', () => {

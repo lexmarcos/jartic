@@ -65,19 +65,20 @@ export function LobbyView(props: LobbyViewProps) {
 
           <div className="lobby__settings">
             <div className="field">
-              <label className="field__label" htmlFor="lobby-cycles">
-                Ciclos (rodadas por jogador)
+              <label className="field__label" htmlFor="lobby-score-target">
+                Meta de pontos
               </label>
               <input
-                id="lobby-cycles"
+                id="lobby-score-target"
                 className="input"
                 type="number"
-                min={1}
-                max={6}
-                value={props.settings.cycles}
+                min={30}
+                max={500}
+                step={10}
+                value={props.settings.scoreTarget}
                 disabled={!props.isLeader}
                 onChange={(event) =>
-                  props.onChangeSetting('cycles', Number(event.target.value))
+                  props.onChangeSetting('scoreTarget', Number(event.target.value))
                 }
               />
             </div>

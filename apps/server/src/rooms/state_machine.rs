@@ -5,8 +5,8 @@ use crate::{
     game::{
         guesses::{dedupe_key, is_close_guess, is_correct_guess, reveals_word},
         round::{
-            expected_reveals, next_drawer, pick_reveal_index, total_rounds, PREP_SECONDS,
-            ROUND_RESULTS_SECONDS,
+            first_letter_index, max_hints, next_drawer, pick_reveal_index, INITIAL_WORD_STOCK,
+            REFILL_WORD_THRESHOLD, ROUND_RESULTS_SECONDS, WORD_CHOICE_SECONDS,
         },
         scoring::{DefaultScoring, DrawerScoreContext, GuesserScoreContext, ScoringStrategy},
     },
@@ -111,22 +111,29 @@ pub fn start_game(room: &mut Room) -> Option<SideEffect> {
         .collect();
     room.turn_cursor = 0;
     room.round_number = 0;
-    room.total_rounds = total_rounds(room.settings.cycles, room.turn_order.len());
+    room.winner_id = None;
+    room.word_queue.clear();
     room.generation_error = None;
     room.status = RoomStatus::GeneratingWords;
     room.phase_ends_at = None;
     room.generation_id += 1;
+    room.word_generation_pending = true;
+    room.generation_retry_at = None;
     room.touch();
 
     broadcast_state(room);
     system_message(room, "Preparando os próximos desenhos...");
 
-    tracing::info!(room_id = %room.id, rounds = room.total_rounds, "partida iniciada");
+    tracing::info!(
+        room_id = %room.id,
+        score_target = room.settings.score_target,
+        "partida iniciada"
+    );
 
     Some(SideEffect::GenerateWords {
         generation_id: room.generation_id,
         theme: room.theme.clone(),
-        amount: room.total_rounds as usize,
+        amount: INITIAL_WORD_STOCK,
         language: room.settings.language.clone(),
         previously_used: room.used_words.clone(),
     })
@@ -140,44 +147,69 @@ pub fn apply_generated_words(
     words: Vec<String>,
     warning: Option<String>,
 ) {
-    if room.generation_id != generation_id || room.status != RoomStatus::GeneratingWords {
+    if room.generation_id != generation_id || !room.word_generation_pending {
         tracing::debug!(room_id = %room.id, "resultado de IA obsoleto descartado");
         return;
     }
 
-    for word in &words {
-        room.used_words_normalized.insert(dedupe_key(word));
-        room.used_words.push(word.clone());
+    room.word_generation_pending = false;
+    room.generation_retry_at = None;
+
+    let mut excluded = room.used_words_normalized.clone();
+    excluded.extend(room.word_queue.iter().map(|word| dedupe_key(word)));
+    for word in words {
+        if excluded.insert(dedupe_key(&word)) {
+            room.word_queue.push_back(word);
+        }
     }
-    room.word_queue = words.into_iter().collect();
     room.generation_error = None;
-    room.status = RoomStatus::Playing;
     room.touch();
 
     if let Some(text) = warning {
         system_message(room, text);
     }
 
-    room.broadcast(ServerEvent::GameStarted {
-        total_rounds: room.total_rounds,
-        server_time: now_ms(),
-    });
+    if room.status == RoomStatus::GeneratingWords {
+        if room.word_queue.len() < 2 {
+            let message = "Não foi possível preparar palavras suficientes.".to_string();
+            room.generation_error = Some(message.clone());
+            room.status = RoomStatus::Waiting;
+            room.phase_ends_at = None;
+            broadcast_state(room);
+            system_message(room, message);
+            return;
+        }
 
-    begin_round(room);
+        room.status = RoomStatus::Playing;
+        room.broadcast(ServerEvent::GameStarted {
+            score_target: room.settings.score_target,
+            server_time: now_ms(),
+        });
+        begin_round(room);
+    }
 }
 
 /// A IA falhou definitivamente: a sala volta para um estado em que o líder
 /// pode tentar de novo.
 pub fn fail_generation(room: &mut Room, generation_id: u64, message: String) {
-    if room.generation_id != generation_id || room.status != RoomStatus::GeneratingWords {
+    if room.generation_id != generation_id || !room.word_generation_pending {
         return;
     }
 
+    room.word_generation_pending = false;
     room.generation_error = Some(message.clone());
-    room.status = RoomStatus::Waiting;
-    room.phase_ends_at = None;
-    broadcast_state(room);
-    system_message(room, message);
+    if room.status == RoomStatus::GeneratingWords {
+        room.status = RoomStatus::Waiting;
+        room.phase_ends_at = None;
+        broadcast_state(room);
+        system_message(room, message);
+    } else {
+        room.generation_retry_at = Some(now_ms() + 5_000);
+        room.broadcast(ServerEvent::error(
+            "word_generation_failed",
+            "Não foi possível repor as palavras agora. Vamos tentar novamente.",
+        ));
+    }
     tracing::warn!(room_id = %room.id, "geração de palavras falhou");
 }
 
@@ -186,11 +218,6 @@ pub fn fail_generation(room: &mut Room, generation_id: u64, message: String) {
 // ---------------------------------------------------------------------------
 
 pub fn begin_round(room: &mut Room) {
-    if room.round_number >= room.total_rounds {
-        end_game(room);
-        return;
-    }
-
     let turn_order = room.turn_order.clone();
     let mut cursor = room.turn_cursor;
     let drawer = next_drawer(&turn_order, &mut cursor, &room.players);
@@ -205,11 +232,25 @@ pub fn begin_round(room: &mut Room) {
         return;
     };
 
-    let Some(word) = room.word_queue.pop_front() else {
+    let Some(first_choice) = room.word_queue.pop_front() else {
         system_message(room, "As palavras acabaram. Encerrando a partida.");
         end_game(room);
         return;
     };
+    let Some(second_choice) = room.word_queue.pop_front() else {
+        room.word_queue.push_front(first_choice);
+        system_message(room, "As palavras acabaram. Encerrando a partida.");
+        end_game(room);
+        return;
+    };
+
+    let word_choices = [first_choice, second_choice];
+    for choice in &word_choices {
+        let key = dedupe_key(choice);
+        if room.used_words_normalized.insert(key) {
+            room.used_words.push(choice.clone());
+        }
+    }
 
     for player in room.players.iter_mut() {
         player.has_guessed = false;
@@ -217,8 +258,7 @@ pub fn begin_round(room: &mut Room) {
     }
 
     let now = now_ms();
-    let prep_ends_at = now + PREP_SECONDS * 1000;
-    let ends_at = prep_ends_at + room.settings.round_duration_seconds as u64 * 1000;
+    let choice_ends_at = now + WORD_CHOICE_SECONDS * 1000;
 
     room.round_number += 1;
     room.status = RoomStatus::Playing;
@@ -227,26 +267,30 @@ pub fn begin_round(room: &mut Room) {
         id: uuid::Uuid::new_v4().to_string(),
         number: room.round_number,
         drawer_id: drawer_id.clone(),
-        word,
-        phase: RoundPhase::Preparing,
-        prep_ends_at,
-        ends_at,
+        word: None,
+        word_choices,
+        phase: RoundPhase::Choosing,
+        choice_ends_at: Some(choice_ends_at),
+        ends_at: None,
         duration_seconds: room.settings.round_duration_seconds,
         strokes: Vec::new(),
         total_points: 0,
         correct: Vec::new(),
         revealed_indices: Vec::new(),
+        hints_given: 0,
+        max_hints: 0,
+        drawer_points: 0,
         drawer_grace_until: None,
     });
     room.touch();
 
     let drawer_name = room.nickname_of(&drawer_id);
-    let (public_round, round_id, secret) = {
+    let (public_round, round_id, choices) = {
         let round = room.round.as_ref().expect("rodada recém-criada");
         (
             round.public_view(drawer_name.clone()),
             round.id.clone(),
-            round.word.clone(),
+            round.word_choices.clone(),
         )
     };
 
@@ -257,9 +301,10 @@ pub fn begin_round(room: &mut Room) {
     });
     room.send_to(
         &drawer_id,
-        ServerEvent::SecretWord {
+        ServerEvent::RoundWordChoices {
             round_id,
-            word: secret,
+            choices,
+            choice_ends_at,
         },
     );
 
@@ -267,32 +312,147 @@ pub fn begin_round(room: &mut Room) {
     tracing::info!(
         room_id = %room.id,
         round = room.round_number,
-        total = room.total_rounds,
-        "rodada iniciada"
+        "escolha de palavra iniciada"
     );
+}
+
+pub fn choose_word(
+    room: &mut Room,
+    player_id: &str,
+    round_id: &str,
+    choice_index: usize,
+) -> Result<(), (&'static str, &'static str)> {
+    let now = now_ms();
+    let (drawer_id, word) = {
+        let Some(round) = room.round.as_mut() else {
+            return Err(("invalid_round", "Esta rodada não está mais ativa."));
+        };
+        if round.id != round_id || round.phase != RoundPhase::Choosing {
+            return Err(("invalid_round", "Esta escolha não está mais disponível."));
+        }
+        if round.drawer_id != player_id {
+            return Err(("not_drawer", "Só o desenhista pode escolher a palavra."));
+        }
+        if round.choice_ends_at.is_some_and(|deadline| now >= deadline) {
+            return Err(("choice_expired", "O tempo para escolher terminou."));
+        }
+        let Some(word) = round.word_choices.get(choice_index).cloned() else {
+            return Err(("invalid_choice", "Escolha uma das duas palavras."));
+        };
+
+        round.word = Some(word.clone());
+        round.phase = RoundPhase::Drawing;
+        round.choice_ends_at = None;
+        round.ends_at = Some(now + round.duration_seconds as u64 * 1000);
+        round.max_hints = max_hints(&word);
+
+        (round.drawer_id.clone(), word)
+    };
+
+    room.touch();
+    let drawer_name = room.nickname_of(&drawer_id);
+    let public_round = room
+        .round
+        .as_ref()
+        .expect("rodada escolhida")
+        .public_view(drawer_name);
+    room.broadcast(ServerEvent::RoundStarted {
+        round: public_round,
+        players: room.public_players(),
+        server_time: now,
+    });
+    let round = room.round.as_ref().expect("rodada escolhida");
+    room.send_to(
+        &drawer_id,
+        ServerEvent::SecretWord {
+            round_id: round.id.clone(),
+            word,
+            max_hints: round.max_hints,
+        },
+    );
+    Ok(())
+}
+
+pub fn request_hint(
+    room: &mut Room,
+    player_id: &str,
+    round_id: &str,
+) -> Result<(), (&'static str, &'static str)> {
+    let (event, drawer_id) = {
+        let Some(round) = room.round.as_mut() else {
+            return Err(("invalid_hint", "Esta rodada não está mais ativa."));
+        };
+        if round.id != round_id || round.phase != RoundPhase::Drawing {
+            return Err(("invalid_hint", "A dica não está disponível agora."));
+        }
+        if round.drawer_id != player_id {
+            return Err(("not_drawer", "Só o desenhista pode pedir uma dica."));
+        }
+        if !round.correct.is_empty() {
+            return Err((
+                "hint_after_hit",
+                "Não é possível dar dica depois de um acerto.",
+            ));
+        }
+        if round.hints_given >= round.max_hints {
+            return Err(("hint_limit", "Todas as dicas disponíveis já foram usadas."));
+        }
+
+        round.hints_given += 1;
+        if round.hints_given == 2 {
+            if let Some(index) = first_letter_index(round) {
+                round.revealed_indices.push(index);
+            }
+        } else if round.hints_given > 2 {
+            if let Some(index) = pick_reveal_index(round) {
+                round.revealed_indices.push(index);
+            }
+        }
+
+        let hint_number = round.hints_given;
+        let word_length = (hint_number == 1).then(|| round.word_length());
+        let word_pattern = (hint_number >= 2).then(|| round.pattern());
+        let revealed = word_pattern
+            .clone()
+            .unwrap_or_else(|| format!("{} letras", round.word_length()));
+        (
+            ServerEvent::RoundHint {
+                round_id: round.id.clone(),
+                hint_number,
+                revealed,
+                word_length,
+                word_pattern,
+                round_value: round.round_value(),
+            },
+            round.drawer_id.clone(),
+        )
+    };
+
+    room.touch();
+    room.broadcast(event);
+    tracing::info!(room_id = %room.id, drawer_id = %drawer_id, "dica solicitada");
+    Ok(())
+}
+
+fn skip_round(room: &mut Room) {
+    let Some(round) = room.round.take() else {
+        return;
+    };
+    let drawer_name = room.nickname_of(&round.drawer_id);
+    room.broadcast(ServerEvent::RoundSkipped {
+        round_id: round.id,
+        drawer_id: round.drawer_id,
+        drawer_name,
+        server_time: now_ms(),
+    });
+    room.touch();
+    begin_round(room);
 }
 
 pub fn end_round(room: &mut Room, reason: RoundEndReason) {
     let Some(round) = room.round.take() else {
         return;
     };
-
-    let guessers = room
-        .players
-        .iter()
-        .filter(|player| player.id != round.drawer_id)
-        .count();
-
-    let drawer_points = SCORING.calculate_drawer_score(DrawerScoreContext {
-        correct_count: round.correct.len(),
-        total_guessers: guessers,
-        round_duration_seconds: round.duration_seconds,
-    });
-
-    if let Some(drawer) = room.player_mut(&round.drawer_id) {
-        drawer.score += drawer_points;
-        drawer.round_score += drawer_points;
-    }
 
     room.status = RoomStatus::RoundResults;
     room.phase_ends_at = Some(now_ms() + ROUND_RESULTS_SECONDS * 1000);
@@ -302,10 +462,10 @@ pub fn end_round(room: &mut Room, reason: RoundEndReason) {
     room.broadcast(ServerEvent::RoundEnded {
         round_id: round.id.clone(),
         reason,
-        word: round.word.clone(),
+        word: round.word.clone().unwrap_or_default(),
         drawer_id: round.drawer_id.clone(),
         drawer_name,
-        drawer_points,
+        drawer_points: round.drawer_points,
         hits: round.correct.clone(),
         scoreboard: room.scoreboard(),
         next_phase_ends_at: room.phase_ends_at.unwrap_or_else(now_ms),
@@ -328,10 +488,21 @@ pub fn end_game(room: &mut Room) {
     room.phase_ends_at = Some(now_ms() + decision_window_ms(room));
     room.touch();
 
+    if room.winner_id.is_none() {
+        room.winner_id = room
+            .scoreboard()
+            .first()
+            .map(|entry| entry.player_id.clone())
+            .or_else(|| room.players.first().map(|player| player.id.clone()));
+    }
     let scoreboard = room.scoreboard();
     let podium: Vec<_> = scoreboard.iter().take(3).cloned().collect();
+    let Some(winner_id) = room.winner_id.clone() else {
+        return;
+    };
 
     room.broadcast(ServerEvent::GameEnded {
+        winner_id,
         podium,
         scoreboard,
         decision_ends_at: room.phase_ends_at.unwrap_or_else(now_ms),
@@ -381,6 +552,9 @@ pub fn finish_room(room: &mut Room, reason: RoomClosedReason, message: &str) -> 
     room.word_queue.clear();
     room.used_words.clear();
     room.used_words_normalized.clear();
+    room.winner_id = None;
+    room.word_generation_pending = false;
+    room.generation_retry_at = None;
     room.chat.clear();
 
     room.broadcast(ServerEvent::RoomClosed {
@@ -430,7 +604,7 @@ pub fn handle_message(room: &mut Room, player_id: &str, text: &str) {
     let secret = room
         .round
         .as_ref()
-        .map(|round| round.word.clone())
+        .and_then(|round| round.word.clone())
         .unwrap_or_default();
 
     // Desenhista e quem já acertou continuam conversando, mas não podem
@@ -525,20 +699,20 @@ fn block_message(
 }
 
 fn register_correct_guess(room: &mut Room, player_id: &str, author_name: &str) {
-    let now = now_ms();
-    let (points, position) = {
+    let (points, drawer_points, position, drawer_id) = {
         let Some(round) = room.round.as_ref() else {
             return;
         };
-        let remaining_ms = round.ends_at.saturating_sub(now);
         let position = round.correct.len() as u32 + 1;
         let points = SCORING.calculate_guesser_score(GuesserScoreContext {
-            remaining_ms,
-            round_duration_seconds: round.duration_seconds,
             position,
-            total_guessers: room.players.len().saturating_sub(1),
+            round_value: round.round_value(),
         });
-        (points, position)
+        let drawer_points = SCORING.calculate_drawer_score(DrawerScoreContext {
+            position,
+            round_value: round.round_value(),
+        });
+        (points, drawer_points, position, round.drawer_id.clone())
     };
 
     if let Some(player) = room.player_mut(player_id) {
@@ -546,8 +720,13 @@ fn register_correct_guess(room: &mut Room, player_id: &str, author_name: &str) {
         player.score += points;
         player.round_score += points;
     }
+    if let Some(drawer) = room.player_mut(&drawer_id) {
+        drawer.score += drawer_points;
+        drawer.round_score += drawer_points;
+    }
 
     if let Some(round) = room.round.as_mut() {
+        round.drawer_points += drawer_points;
         round.correct.push(RoundHit {
             player_id: player_id.to_string(),
             nickname: author_name.to_string(),
@@ -555,6 +734,25 @@ fn register_correct_guess(room: &mut Room, player_id: &str, author_name: &str) {
             position,
         });
     }
+
+    let target = room.settings.score_target;
+    let guesser_score = room
+        .player(player_id)
+        .map(|player| player.score)
+        .unwrap_or(0);
+    let drawer_score = room
+        .player(&drawer_id)
+        .map(|player| player.score)
+        .unwrap_or(0);
+    let guesser_reached = guesser_score >= target;
+    let drawer_reached = drawer_score >= target;
+    room.winner_id = match (guesser_reached, drawer_reached) {
+        (true, true) if drawer_score > guesser_score => Some(drawer_id.clone()),
+        (true, true) => Some(player_id.to_string()),
+        (true, false) => Some(player_id.to_string()),
+        (false, true) => Some(drawer_id),
+        (false, false) => None,
+    };
 
     room.send_to(
         player_id,
@@ -577,7 +775,9 @@ fn register_correct_guess(room: &mut Room, player_id: &str, author_name: &str) {
 
     broadcast_players(room);
 
-    if room.eligible_guessers() == 0 {
+    if room.winner_id.is_some() {
+        end_round(room, RoundEndReason::ScoreTarget);
+    } else if room.eligible_guessers() == 0 {
         end_round(room, RoundEndReason::Everyone);
     }
 }
@@ -660,7 +860,15 @@ pub fn remove_player(room: &mut Room, player_id: &str, announce: &str) {
     }
 
     if room.is_drawer(player_id) {
-        end_round(room, RoundEndReason::DrawerLeft);
+        let choosing = room
+            .round
+            .as_ref()
+            .is_some_and(|round| round.phase == RoundPhase::Choosing);
+        if choosing {
+            skip_round(room);
+        } else {
+            end_round(room, RoundEndReason::DrawerLeft);
+        }
     }
 
     tracing::info!(room_id = %room.id, "jogador removido da sala");
@@ -744,7 +952,7 @@ pub fn tick(room: &mut Room, config: &Config) -> Vec<SideEffect> {
         RoomStatus::Playing => tick_round(room, now),
         RoomStatus::RoundResults if phase_deadline_passed(room, now) => {
             room.phase_ends_at = None;
-            if room.round_number >= room.total_rounds {
+            if room.winner_id.is_some() {
                 end_game(room);
             } else {
                 begin_round(room);
@@ -760,6 +968,10 @@ pub fn tick(room: &mut Room, config: &Config) -> Vec<SideEffect> {
         _ => {}
     }
 
+    if let Some(effect) = maybe_refill_words(room, now) {
+        effects.push(effect);
+    }
+
     effects
 }
 
@@ -770,11 +982,11 @@ fn phase_deadline_passed(room: &Room, now: u64) -> bool {
 
 fn tick_round(room: &mut Room, now: u64) {
     // Copiamos os prazos antes de mutar a sala para não manter empréstimos.
-    let Some((phase, prep_ends_at, ends_at, drawer_grace_until)) =
+    let Some((phase, choice_ends_at, ends_at, drawer_grace_until)) =
         room.round.as_ref().map(|round| {
             (
                 round.phase,
-                round.prep_ends_at,
+                round.choice_ends_at,
                 round.ends_at,
                 round.drawer_grace_until,
             )
@@ -790,63 +1002,56 @@ fn tick_round(room: &mut Room, now: u64) {
                 room,
                 "O desenhista não voltou. Passando para a próxima rodada.",
             );
-            end_round(room, RoundEndReason::DrawerLeft);
+            if phase == RoundPhase::Choosing {
+                skip_round(room);
+            } else {
+                end_round(room, RoundEndReason::DrawerLeft);
+            }
             return;
         }
     }
 
-    if phase == RoundPhase::Preparing {
-        if now >= prep_ends_at {
-            if let Some(round) = room.round.as_mut() {
-                round.phase = RoundPhase::Drawing;
-            }
-            let drawer_name = room
-                .drawer_id()
-                .cloned()
-                .map(|id| room.nickname_of(&id))
-                .unwrap_or_default();
-            if let Some(round) = room.round.as_ref() {
-                let public_round = round.public_view(drawer_name);
-                room.broadcast(ServerEvent::RoundStarted {
-                    round: public_round,
-                    players: room.public_players(),
-                    server_time: now_ms(),
-                });
-            }
+    if phase == RoundPhase::Choosing {
+        if choice_ends_at.is_some_and(|deadline| now >= deadline) {
+            skip_round(room);
         }
         return;
     }
 
-    if now >= ends_at {
+    if ends_at.is_some_and(|deadline| now >= deadline) {
         end_round(room, RoundEndReason::TimeUp);
-        return;
     }
+}
 
-    // Revelação progressiva de letras.
-    let duration_ms = ends_at.saturating_sub(prep_ends_at);
-    let elapsed_ms = now.saturating_sub(prep_ends_at);
-    let expected = expected_reveals(elapsed_ms, duration_ms);
-
-    while room
-        .round
-        .as_ref()
-        .map(|round| round.revealed_indices.len() < expected)
-        .unwrap_or(false)
+fn maybe_refill_words(room: &mut Room, now: u64) -> Option<SideEffect> {
+    if !matches!(room.status, RoomStatus::Playing | RoomStatus::RoundResults)
+        || room.word_queue.len() >= REFILL_WORD_THRESHOLD
+        || room.word_generation_pending
+        || room
+            .generation_retry_at
+            .is_some_and(|retry_at| now < retry_at)
     {
-        let picked = room.round.as_ref().and_then(pick_reveal_index);
-        let Some(index) = picked else { break };
-        if let Some(round) = room.round.as_mut() {
-            round.revealed_indices.push(index);
-        }
-        if let Some(round) = room.round.as_ref() {
-            let event = ServerEvent::RoundHint {
-                round_id: round.id.clone(),
-                word_pattern: round.pattern(),
-            };
-            let drawer = round.drawer_id.clone();
-            room.broadcast_except(&drawer, event);
-        }
+        return None;
     }
+
+    let amount = INITIAL_WORD_STOCK.saturating_sub(room.word_queue.len());
+    if amount == 0 {
+        return None;
+    }
+
+    let mut previously_used = room.used_words.clone();
+    previously_used.extend(room.word_queue.iter().cloned());
+    room.generation_id += 1;
+    room.word_generation_pending = true;
+    room.generation_retry_at = None;
+
+    Some(SideEffect::GenerateWords {
+        generation_id: room.generation_id,
+        theme: room.theme.clone(),
+        amount,
+        language: room.settings.language.clone(),
+        previously_used,
+    })
 }
 
 #[cfg(test)]
@@ -875,7 +1080,7 @@ mod tests {
             theme: "Animais brasileiros".into(),
             settings: RoomSettings {
                 max_players: 8,
-                cycles: 1,
+                score_target: 120,
                 round_duration_seconds: 60,
                 is_public: true,
                 allow_join_in_progress: false,
@@ -891,11 +1096,13 @@ mod tests {
             word_queue: VecDeque::new(),
             round: None,
             round_number: 0,
-            total_rounds: 0,
+            winner_id: None,
             phase_ends_at: None,
             last_activity: Instant::now(),
             decision_timeout_ms: 60_000,
             generation_id: 0,
+            word_generation_pending: false,
+            generation_retry_at: None,
             generation_error: None,
             chat: VecDeque::new(),
         }
@@ -903,6 +1110,12 @@ mod tests {
 
     fn words(count: usize) -> Vec<String> {
         (0..count).map(|index| format!("Palavra{index}")).collect()
+    }
+
+    fn choose_first_word(room: &mut Room) {
+        let drawer = room.drawer_id().cloned().expect("desenhista");
+        let round_id = room.round.as_ref().expect("rodada").id.clone();
+        choose_word(room, &drawer, &round_id, 0).expect("palavra escolhida");
     }
 
     #[test]
@@ -918,12 +1131,11 @@ mod tests {
 
         let effect = start_game(&mut room).expect("partida iniciada");
         assert_eq!(room.status, RoomStatus::GeneratingWords);
-        assert_eq!(room.total_rounds, 2);
         let SideEffect::GenerateWords { generation_id, .. } = effect else {
             panic!("esperava pedido de palavras");
         };
 
-        apply_generated_words(&mut room, generation_id, words(2), None);
+        apply_generated_words(&mut room, generation_id, words(4), None);
         assert_eq!(room.status, RoomStatus::Playing);
         assert_eq!(room.round_number, 1);
         assert!(room.round.is_some());
@@ -965,7 +1177,7 @@ mod tests {
         let SideEffect::GenerateWords { generation_id, .. } = effect else {
             panic!("esperava pedido de palavras");
         };
-        apply_generated_words(&mut room, generation_id, words(2), None);
+        apply_generated_words(&mut room, generation_id, words(4), None);
 
         assert_eq!(room.drawer_id(), Some(&first));
 
@@ -989,13 +1201,16 @@ mod tests {
         let SideEffect::GenerateWords { generation_id, .. } = effect else {
             panic!("esperava pedido de palavras");
         };
-        apply_generated_words(&mut room, generation_id, vec!["Tucano".into()], None);
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Tucano".into(), "Arara".into()],
+            None,
+        );
+        choose_first_word(&mut room);
 
-        // Pula a preparação para liberar palpites.
         if let Some(round) = room.round.as_mut() {
-            round.phase = RoundPhase::Drawing;
-            round.prep_ends_at = now_ms();
-            round.ends_at = now_ms() + 60_000;
+            round.ends_at = Some(now_ms() + 60_000);
         }
 
         handle_message(&mut room, &guesser, "tucano");
@@ -1003,7 +1218,11 @@ mod tests {
         // Único palpiteiro acertou: a rodada fecha na hora.
         assert_eq!(room.status, RoomStatus::RoundResults);
         let score = room.player(&guesser).expect("jogador").score;
-        assert!(score >= 900, "esperava pontuação alta, veio {score}");
+        assert_eq!(score, 10);
+        assert_eq!(
+            room.player(&room.players[0].id).expect("desenhista").score,
+            11
+        );
     }
 
     #[test]
@@ -1015,10 +1234,13 @@ mod tests {
         let SideEffect::GenerateWords { generation_id, .. } = effect else {
             panic!("esperava pedido de palavras");
         };
-        apply_generated_words(&mut room, generation_id, vec!["Tucano".into()], None);
-        if let Some(round) = room.round.as_mut() {
-            round.phase = RoundPhase::Drawing;
-        }
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Tucano".into(), "Arara".into()],
+            None,
+        );
+        choose_first_word(&mut room);
 
         handle_message(&mut room, &guesser, "arara");
 
@@ -1173,6 +1395,7 @@ mod tests {
             panic!("esperava pedido de palavras");
         };
         apply_generated_words(&mut room, generation_id, words(2), None);
+        choose_first_word(&mut room);
 
         let drawer = room.drawer_id().cloned().expect("desenhista");
         mark_disconnected(&mut room, &drawer, config.player_reconnect_grace);
@@ -1204,10 +1427,13 @@ mod tests {
         let SideEffect::GenerateWords { generation_id, .. } = effect else {
             panic!("esperava pedido de palavras");
         };
-        apply_generated_words(&mut room, generation_id, vec!["Tucano".into()], None);
-        if let Some(round) = room.round.as_mut() {
-            round.phase = RoundPhase::Drawing;
-        }
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Tucano".into(), "Arara".into()],
+            None,
+        );
+        choose_first_word(&mut room);
 
         let drawer = room.drawer_id().cloned().expect("desenhista");
         let guesser = room
@@ -1283,15 +1509,321 @@ mod tests {
         let SideEffect::GenerateWords { generation_id, .. } = effect else {
             panic!("esperava pedido de palavras");
         };
-        apply_generated_words(&mut room, generation_id, vec!["Tucano".into()], None);
-        if let Some(round) = room.round.as_mut() {
-            round.phase = RoundPhase::Drawing;
-        }
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Tucano".into(), "Arara".into()],
+            None,
+        );
+        choose_first_word(&mut room);
 
         let drawer = room.drawer_id().cloned().expect("desenhista");
         let before = room.chat.len();
         handle_message(&mut room, &drawer, "é um tucano gente");
 
         assert_eq!(room.chat.len(), before, "a mensagem não pode ir ao chat");
+    }
+
+    #[test]
+    fn choices_are_private_validated_and_marked_used_when_offered() {
+        let mut room = room_with(3);
+        let drawer = room.players[0].id.clone();
+        let other = room.players[1].id.clone();
+        let (drawer_tx, mut drawer_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (other_tx, mut other_rx) = tokio::sync::mpsc::unbounded_channel();
+        room.player_mut(&drawer).expect("desenhista").sink = Some(drawer_tx);
+        room.player_mut(&other).expect("jogador").sink = Some(other_tx);
+
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords {
+            generation_id,
+            amount,
+            ..
+        } = effect
+        else {
+            panic!("esperava geração");
+        };
+        assert_eq!(amount, INITIAL_WORD_STOCK);
+        apply_generated_words(&mut room, generation_id, words(INITIAL_WORD_STOCK), None);
+
+        let drawer_events: Vec<String> = std::iter::from_fn(|| drawer_rx.try_recv().ok()).collect();
+        let other_events: Vec<String> = std::iter::from_fn(|| other_rx.try_recv().ok()).collect();
+        assert!(drawer_events
+            .iter()
+            .any(|event| event.contains("\"type\":\"round.word_choices\"")));
+        assert!(!other_events
+            .iter()
+            .any(|event| event.contains("\"type\":\"round.word_choices\"")));
+        let public_start = other_events
+            .iter()
+            .find(|event| event.contains("\"type\":\"round.started\""))
+            .expect("início público");
+        assert!(!public_start.contains("\"choices\""));
+        assert!(!public_start.contains("\"wordLength\""));
+        assert!(!public_start.contains("\"wordPattern\""));
+        assert!(!public_start.contains("\"endsAt\""));
+
+        assert_eq!(room.used_words, vec!["Palavra0", "Palavra1"]);
+        let round_id = room.round.as_ref().expect("rodada").id.clone();
+        assert_eq!(
+            choose_word(&mut room, &other, &round_id, 0),
+            Err(("not_drawer", "Só o desenhista pode escolher a palavra."))
+        );
+        assert_eq!(
+            choose_word(&mut room, &drawer, &round_id, 2),
+            Err(("invalid_choice", "Escolha uma das duas palavras."))
+        );
+    }
+
+    #[test]
+    fn expired_choice_consumes_both_words_and_moves_to_the_next_drawer() {
+        let mut room = room_with(2);
+        let first_drawer = room.players[0].id.clone();
+        let second_drawer = room.players[1].id.clone();
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava geração");
+        };
+        apply_generated_words(&mut room, generation_id, words(12), None);
+        assert_eq!(room.drawer_id(), Some(&first_drawer));
+
+        room.round.as_mut().expect("rodada").choice_ends_at = Some(now_ms().saturating_sub(1));
+        tick(&mut room, &Config::from_env());
+
+        assert_eq!(room.round_number, 2);
+        assert_eq!(room.drawer_id(), Some(&second_drawer));
+        assert_eq!(
+            room.used_words,
+            vec!["Palavra0", "Palavra1", "Palavra2", "Palavra3"]
+        );
+        assert!(room
+            .word_queue
+            .iter()
+            .all(|word| !matches!(word.as_str(), "Palavra0" | "Palavra1")));
+    }
+
+    #[test]
+    fn reconnecting_drawer_receives_the_current_private_state() {
+        use crate::websocket::events::send_private_round_state;
+
+        let mut room = room_with(2);
+        let drawer = room.players[0].id.clone();
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava geração");
+        };
+        apply_generated_words(&mut room, generation_id, words(4), None);
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        room.player_mut(&drawer).expect("desenhista").sink = Some(tx);
+        send_private_round_state(&room, &drawer);
+        let choosing = rx.try_recv().expect("opções reenviadas");
+        assert!(choosing.contains("\"type\":\"round.word_choices\""));
+
+        choose_first_word(&mut room);
+        send_private_round_state(&room, &drawer);
+        let drawing = std::iter::from_fn(|| rx.try_recv().ok())
+            .find(|event| event.contains("\"type\":\"round.secret_word\""))
+            .expect("palavra reenviada");
+        assert!(drawing.contains("\"type\":\"round.secret_word\""));
+        assert!(drawing.contains("\"word\":\"Palavra0\""));
+    }
+
+    #[test]
+    fn hints_follow_the_official_sequence_limit_and_permissions() {
+        let mut room = room_with(3);
+        let drawer = room.players[0].id.clone();
+        let other = room.players[1].id.clone();
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava geração");
+        };
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Tucano".into(), "Arara".into()],
+            None,
+        );
+        choose_first_word(&mut room);
+        let round_id = room.round.as_ref().expect("rodada").id.clone();
+
+        assert!(request_hint(&mut room, &other, &round_id).is_err());
+        request_hint(&mut room, &drawer, &round_id).expect("primeira dica");
+        let round = room.round.as_ref().expect("rodada");
+        assert_eq!(round.hints_given, 1);
+        assert_eq!(round.round_value(), 9);
+        assert_eq!(round.public_view("Drawer".into()).word_length, Some(6));
+        assert_eq!(round.public_view("Drawer".into()).word_pattern, None);
+
+        request_hint(&mut room, &drawer, &round_id).expect("segunda dica");
+        let round = room.round.as_ref().expect("rodada");
+        assert_eq!(round.pattern(), "T_____");
+        assert_eq!(round.round_value(), 8);
+
+        request_hint(&mut room, &drawer, &round_id).expect("terceira dica");
+        assert_eq!(room.round.as_ref().expect("rodada").hints_given, 3);
+        assert!(request_hint(&mut room, &drawer, &round_id).is_err());
+    }
+
+    #[test]
+    fn clock_never_reveals_an_automatic_hint() {
+        let mut room = room_with(2);
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava geração");
+        };
+        apply_generated_words(&mut room, generation_id, words(4), None);
+        choose_first_word(&mut room);
+        let now = now_ms();
+        if let Some(round) = room.round.as_mut() {
+            round.ends_at = Some(now + 60_000);
+        }
+
+        tick_round(&mut room, now + 45_000);
+        assert_eq!(room.round.as_ref().expect("rodada").hints_given, 0);
+        assert!(room
+            .round
+            .as_ref()
+            .expect("rodada")
+            .revealed_indices
+            .is_empty());
+    }
+
+    #[test]
+    fn hints_are_blocked_after_the_first_hit() {
+        let mut room = room_with(3);
+        let drawer = room.players[0].id.clone();
+        let guesser = room.players[1].id.clone();
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava geração");
+        };
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Tucano".into(), "Arara".into()],
+            None,
+        );
+        choose_first_word(&mut room);
+        let round_id = room.round.as_ref().expect("rodada").id.clone();
+        handle_message(&mut room, &guesser, "Tucano");
+
+        assert_eq!(room.round.as_ref().expect("rodada").correct.len(), 1);
+        assert!(request_hint(&mut room, &drawer, &round_id).is_err());
+    }
+
+    #[test]
+    fn guessers_and_drawer_score_by_hit_position() {
+        let mut room = room_with(4);
+        let drawer = room.players[0].id.clone();
+        let guessers: Vec<PlayerId> = room.players[1..]
+            .iter()
+            .map(|player| player.id.clone())
+            .collect();
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava geração");
+        };
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Tucano".into(), "Arara".into()],
+            None,
+        );
+        choose_first_word(&mut room);
+
+        for guesser in &guessers {
+            handle_message(&mut room, guesser, "Tucano");
+        }
+
+        assert_eq!(room.player(&guessers[0]).expect("primeiro").score, 10);
+        assert_eq!(room.player(&guessers[1]).expect("segundo").score, 9);
+        assert_eq!(room.player(&guessers[2]).expect("terceiro").score, 8);
+        assert_eq!(room.player(&drawer).expect("desenhista").score, 15);
+    }
+
+    #[test]
+    fn score_target_ends_drawing_and_exact_tie_favors_the_guesser() {
+        let mut room = room_with(2);
+        room.settings.score_target = 30;
+        let drawer = room.players[0].id.clone();
+        let guesser = room.players[1].id.clone();
+        room.player_mut(&drawer).expect("desenhista").score = 19;
+        room.player_mut(&guesser).expect("palpiteiro").score = 20;
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava geração");
+        };
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Tucano".into(), "Arara".into()],
+            None,
+        );
+        choose_first_word(&mut room);
+        // start_game zera os placares; prepara a situação imediatamente antes
+        // do acerto decisivo.
+        room.player_mut(&drawer).expect("desenhista").score = 19;
+        room.player_mut(&guesser).expect("palpiteiro").score = 20;
+
+        handle_message(&mut room, &guesser, "Tucano");
+
+        assert_eq!(room.player(&drawer).expect("desenhista").score, 30);
+        assert_eq!(room.player(&guesser).expect("palpiteiro").score, 30);
+        assert_eq!(room.winner_id.as_deref(), Some(guesser.as_str()));
+        assert_eq!(room.status, RoomStatus::RoundResults);
+        assert!(
+            room.round.is_none(),
+            "o desenho deve terminar imediatamente"
+        );
+        assert_eq!(room.scoreboard()[0].player_id, guesser);
+
+        room.phase_ends_at = Some(now_ms().saturating_sub(1));
+        tick(&mut room, &Config::from_env());
+        assert_eq!(room.status, RoomStatus::GameResults);
+    }
+
+    #[test]
+    fn refill_excludes_offered_and_queued_words() {
+        let mut room = room_with(2);
+        let effect = start_game(&mut room).expect("partida iniciada");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava geração");
+        };
+        apply_generated_words(&mut room, generation_id, words(INITIAL_WORD_STOCK), None);
+        room.word_queue.truncate(7);
+
+        let effect = maybe_refill_words(&mut room, now_ms()).expect("reposição solicitada");
+        let SideEffect::GenerateWords {
+            generation_id,
+            amount,
+            previously_used,
+            ..
+        } = effect
+        else {
+            panic!("esperava geração");
+        };
+        assert_eq!(amount, INITIAL_WORD_STOCK - 7);
+        assert_eq!(previously_used.len(), 9);
+        assert!(previously_used.contains(&"Palavra0".to_string()));
+        assert!(previously_used.contains(&"Palavra8".to_string()));
+
+        apply_generated_words(
+            &mut room,
+            generation_id,
+            vec!["Palavra0".into(), "Palavra8".into(), "Inédita".into()],
+            None,
+        );
+        assert_eq!(
+            room.word_queue
+                .iter()
+                .filter(|word| word.as_str() == "Inédita")
+                .count(),
+            1
+        );
+        assert!(!room
+            .word_queue
+            .iter()
+            .any(|word| word.as_str() == "Palavra0"));
     }
 }

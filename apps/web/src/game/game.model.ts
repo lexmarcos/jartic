@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useRoomConnection } from '../services/roomConnection/roomConnection.context';
 import { clearSession } from '../services/session';
 
-const PREP_TOTAL_SECONDS = 4;
+const CHOICE_TOTAL_SECONDS = 10;
 const RESULTS_TOTAL_SECONDS = 8;
 
 /**
@@ -22,6 +22,7 @@ export function useGameModel() {
   const isDrawer = snapshot?.you.isDrawer ?? false;
   const status = snapshot?.room.status ?? 'waiting';
   const isResults = status === 'roundResults';
+  const isChoosing = status === 'playing' && round?.phase === 'choosing';
 
   const canGuess =
     status === 'playing' &&
@@ -43,6 +44,19 @@ export function useGameModel() {
     [connection],
   );
 
+  const handleChooseWord = useCallback(
+    (choiceIndex: number) => {
+      if (!round || round.phase !== 'choosing') return;
+      connection.send({ type: 'choose_word', roundId: round.id, choiceIndex });
+    },
+    [connection, round],
+  );
+
+  const handleRequestHint = useCallback(() => {
+    if (!round || round.phase !== 'drawing') return;
+    connection.send({ type: 'request_hint', roundId: round.id });
+  }, [connection, round]);
+
   const handleLeave = useCallback(() => {
     connection.send({ type: 'leave_room' });
     clearSession(connection.roomId);
@@ -57,23 +71,35 @@ export function useGameModel() {
         label: 'Próxima rodada em',
       };
     }
-    if (round?.phase === 'preparing') {
-      return { endsAt: round.prepEndsAt, total: PREP_TOTAL_SECONDS, label: 'Preparando' };
+    if (round?.phase === 'choosing') {
+      return {
+        endsAt: round.choiceEndsAt ?? null,
+        total: CHOICE_TOTAL_SECONDS,
+        label: 'Escolhendo',
+      };
     }
     if (round) {
-      return { endsAt: round.endsAt, total: round.durationSeconds, label: 'Tempo restante' };
+      return {
+        endsAt: round.endsAt ?? null,
+        total: round.durationSeconds,
+        label: 'Tempo restante',
+      };
     }
     return { endsAt: null, total: 0, label: '' };
   })();
 
-  const wordDisplay =
-    isDrawer && connection.secretWord ? connection.secretWord : (round?.wordPattern ?? '');
+  const wordDisplay = isDrawer && connection.secretWord ? connection.secretWord : '';
 
-  const wordHelp = isDrawer
-    ? 'Desenhe isto — sem escrever, sem falar!'
-    : round
-      ? `${round.wordLength} letras`
-      : '';
+  const hintDisplay =
+    round?.wordPattern ??
+    (round?.wordLength !== undefined ? `${round.wordLength} letras` : null);
+  const hintsUsed = round?.hintCount ?? 0;
+  const canRequestHint =
+    isDrawer &&
+    round?.phase === 'drawing' &&
+    round.correctCount === 0 &&
+    connection.maxHints > 0 &&
+    hintsUsed < connection.maxHints;
 
   return {
     snapshot,
@@ -81,12 +107,22 @@ export function useGameModel() {
     isDrawer,
     canGuess,
     isResults,
+    isChoosing,
     wordDisplay,
-    wordHelp,
+    hintDisplay,
+    wordChoices:
+      isDrawer && connection.wordChoices?.roundId === round?.id
+        ? (connection.wordChoices?.choices ?? null)
+        : null,
+    canRequestHint,
+    hintsUsed,
+    maxHints: connection.maxHints,
     timer,
     connection,
     handleSendMessage,
     handleKick,
+    handleChooseWord,
+    handleRequestHint,
     handleLeave,
   };
 }

@@ -26,7 +26,7 @@ pub enum ContinueMode {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
     pub max_players: Option<usize>,
-    pub cycles: Option<u32>,
+    pub score_target: Option<u32>,
     pub round_duration_seconds: Option<u32>,
     pub is_public: Option<bool>,
     pub allow_join_in_progress: Option<bool>,
@@ -44,6 +44,13 @@ pub enum ClientEvent {
     StartGame,
     #[serde(rename = "submit_guess")]
     SubmitGuess { text: String },
+    #[serde(rename = "choose_word")]
+    ChooseWord {
+        round_id: String,
+        choice_index: usize,
+    },
+    #[serde(rename = "request_hint")]
+    RequestHint { round_id: String },
     #[serde(rename = "chat_message")]
     ChatMessage { text: String },
     #[serde(rename = "draw.stroke")]
@@ -82,6 +89,8 @@ impl ClientEvent {
             ClientEvent::LeaveRoom => "leave_room",
             ClientEvent::StartGame => "start_game",
             ClientEvent::SubmitGuess { .. } => "submit_guess",
+            ClientEvent::ChooseWord { .. } => "choose_word",
+            ClientEvent::RequestHint { .. } => "request_hint",
             ClientEvent::ChatMessage { .. } => "chat_message",
             ClientEvent::DrawStroke { .. } => "draw.stroke",
             ClientEvent::ClearCanvas => "draw.clear",
@@ -121,7 +130,6 @@ pub struct PublicRoom {
     pub leader_id: PlayerId,
     pub settings: RoomSettings,
     pub round_number: u32,
-    pub total_rounds: u32,
 }
 
 /// Estado oficial completo. É a única fonte de verdade do frontend após
@@ -157,6 +165,7 @@ pub enum RoundEndReason {
     TimeUp,
     Everyone,
     DrawerLeft,
+    ScoreTarget,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -203,20 +212,44 @@ pub enum ServerEvent {
         players: Vec<PublicPlayer>,
     },
     #[serde(rename = "game.started")]
-    GameStarted { total_rounds: u32, server_time: u64 },
+    GameStarted { score_target: u32, server_time: u64 },
     #[serde(rename = "round.started")]
     RoundStarted {
         round: PublicRound,
         players: Vec<PublicPlayer>,
         server_time: u64,
     },
+    /// Enviado exclusivamente ao desenhista durante a fase de escolha.
+    #[serde(rename = "round.word_choices")]
+    RoundWordChoices {
+        round_id: String,
+        choices: [String; 2],
+        choice_ends_at: u64,
+    },
     /// Enviado exclusivamente ao desenhista.
     #[serde(rename = "round.secret_word")]
-    SecretWord { round_id: String, word: String },
+    SecretWord {
+        round_id: String,
+        word: String,
+        max_hints: u32,
+    },
     #[serde(rename = "round.hint")]
     RoundHint {
         round_id: String,
-        word_pattern: String,
+        hint_number: u32,
+        revealed: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        word_length: Option<usize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        word_pattern: Option<String>,
+        round_value: u32,
+    },
+    #[serde(rename = "round.skipped")]
+    RoundSkipped {
+        round_id: String,
+        drawer_id: PlayerId,
+        drawer_name: String,
+        server_time: u64,
     },
     #[serde(rename = "draw.stroke")]
     DrawStrokeBroadcast {
@@ -260,6 +293,7 @@ pub enum ServerEvent {
     },
     #[serde(rename = "game.ended")]
     GameEnded {
+        winner_id: PlayerId,
         podium: Vec<ScoreEntry>,
         scoreboard: Vec<ScoreEntry>,
         decision_ends_at: u64,
@@ -363,6 +397,28 @@ mod tests {
             }
             _ => panic!("variante inesperada"),
         }
+    }
+
+    #[test]
+    fn parses_word_choice_and_hint_requests() {
+        let choice: ClientEvent =
+            serde_json::from_str(r#"{ "type": "choose_word", "roundId": "r1", "choiceIndex": 1 }"#)
+                .expect("escolha válida");
+        assert!(matches!(
+            choice,
+            ClientEvent::ChooseWord {
+                round_id,
+                choice_index: 1
+            } if round_id == "r1"
+        ));
+
+        let hint: ClientEvent =
+            serde_json::from_str(r#"{ "type": "request_hint", "roundId": "r1" }"#)
+                .expect("dica válida");
+        assert!(matches!(
+            hint,
+            ClientEvent::RequestHint { round_id } if round_id == "r1"
+        ));
     }
 
     #[test]

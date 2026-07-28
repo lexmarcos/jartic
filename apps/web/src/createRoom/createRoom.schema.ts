@@ -14,7 +14,11 @@ export const createRoomSchema = z.object({
     .int()
     .min(2, 'A sala precisa aceitar pelo menos 2 jogadores.')
     .max(12, 'O limite é de 12 jogadores.'),
-  cycles: z.coerce.number().int().min(1, 'Pelo menos 1 ciclo.').max(6, 'No máximo 6 ciclos.'),
+  scoreTarget: z.coerce
+    .number()
+    .int()
+    .min(30, 'A meta mínima é 30 pontos.')
+    .max(500, 'A meta máxima é 500 pontos.'),
   roundDurationSeconds: z.coerce
     .number()
     .int()
@@ -30,7 +34,7 @@ export type CreateRoomFormInput = {
   nickname: string;
   theme: string;
   maxPlayers: number;
-  cycles: number;
+  scoreTarget: number;
   roundDurationSeconds: number;
   isPublic: boolean;
   allowJoinInProgress: boolean;
@@ -41,7 +45,7 @@ export const defaultCreateRoomForm: CreateRoomFormInput = {
   nickname: '',
   theme: '',
   maxPlayers: 8,
-  cycles: 2,
+  scoreTarget: 120,
   roundDurationSeconds: 90,
   isPublic: true,
   allowJoinInProgress: false,

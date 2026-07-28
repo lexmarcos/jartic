@@ -12,11 +12,16 @@ export type GameViewProps = {
   roomName: string;
   theme: string;
   roundNumber: number;
-  totalRounds: number;
+  scoreTarget: number;
   round: PublicRound | null;
   isDrawer: boolean;
   /** Palavra completa para o desenhista, máscara para os demais. */
   wordDisplay: string;
+  hintDisplay: string | null;
+  wordChoices: readonly [string, string] | null;
+  canRequestHint: boolean;
+  hintsUsed: number;
+  maxHints: number;
   timerEndsAt: number | null;
   timerTotalSeconds: number;
   serverOffsetMs: number;
@@ -32,6 +37,8 @@ export type GameViewProps = {
   send: (event: ClientEvent) => void;
   subscribeToDrawing: (listener: DrawingListener) => () => void;
   onSendMessage: (text: string) => void;
+  onChooseWord: (choiceIndex: number) => void;
+  onRequestHint: () => void;
   onKick: (playerId: string) => void;
   onLeave: () => void;
 };
