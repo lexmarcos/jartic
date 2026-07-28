@@ -1,0 +1,61 @@
+name: jartic
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    image: jartic-server:production
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      FRONTEND_ORIGIN: ${JARTIC_PUBLIC_URL:-https://jartic.pro}
+    expose:
+      - "8080"
+    networks:
+      web:
+        aliases:
+          - jartic-server
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_URL: ${JARTIC_PUBLIC_URL:-https://jartic.pro}
+    image: jartic-web:production
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    expose:
+      - "8080"
+    networks:
+      web:
+        aliases:
+          - jartic-web
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:uid=101,gid=101,mode=755
+      - /var/run:uid=101,gid=101,mode=755
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 10s
+
+networks:
+  web:
+    external: true

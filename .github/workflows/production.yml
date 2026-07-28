@@ -1,0 +1,188 @@
+name: Validate and deploy production
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate application
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Check Rust formatting
+        working-directory: apps/server
+        run: cargo fmt --all -- --check
+
+      - name: Test server
+        working-directory: apps/server
+        run: cargo test --locked
+
+      - name: Lint server
+        working-directory: apps/server
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Configure Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Test web
+        working-directory: apps/web
+        run: npm test
+
+      - name: Lint web
+        working-directory: apps/web
+        run: npm run lint
+
+      - name: Build web
+        working-directory: apps/web
+        env:
+          VITE_API_URL: https://jartic.pro
+        run: npm run build
+
+      - name: Validate production Compose
+        run: |
+          cp .env.production.example .env.production
+          docker compose --env-file .env.production -f docker-compose.prod.yml config
+          rm .env.production
+
+  deploy:
+    name: Deploy Jartic
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: jartic-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_PATH: ${{ vars.JARTIC_DEPLOY_PATH || '/opt/apps/jartic' }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+      AI_PROVIDER: ${{ vars.JARTIC_AI_PROVIDER || 'mock' }}
+      AI_API_KEY: ${{ secrets.JARTIC_AI_API_KEY }}
+      AI_MODEL: ${{ vars.JARTIC_AI_MODEL }}
+      AI_BASE_URL: ${{ vars.JARTIC_AI_BASE_URL }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate deployment configuration
+        run: |
+          set -eu
+          test -n "$VPS_HOST"
+          test -n "$VPS_USER"
+          test -n "$VPS_SSH_KNOWN_HOSTS"
+          case "$DEPLOY_PATH" in
+            /opt/apps/*) ;;
+            *) echo "JARTIC_DEPLOY_PATH must be inside /opt/apps" >&2; exit 1 ;;
+          esac
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -eu
+          test -n "$VPS_SSH_KEY"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/vps_key
+          chmod 600 ~/.ssh/vps_key
+          ssh-keygen -y -f ~/.ssh/vps_key >/dev/null
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Sync application files
+        run: |
+          set -eu
+          ssh -i ~/.ssh/vps_key "$VPS_USER@$VPS_HOST" "mkdir -p '$DEPLOY_PATH'"
+          rsync -az --delete \
+            --exclude '.git' \
+            --exclude '.github' \
+            --exclude '.env' \
+            --exclude '.env.production' \
+            --exclude '.agents' \
+            --exclude '.codex' \
+            --exclude 'node_modules' \
+            --exclude 'dist' \
+            --exclude 'target' \
+            -e "ssh -i ~/.ssh/vps_key" \
+            ./ "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/"
+
+      - name: Write production environment
+        run: |
+          set -eu
+          umask 077
+          {
+            printf 'JARTIC_PUBLIC_URL=https://jartic.pro\n'
+            printf 'SERVER_HOST=0.0.0.0\n'
+            printf 'SERVER_PORT=8080\n'
+            printf 'FRONTEND_ORIGIN=https://jartic.pro\n'
+            printf 'AI_PROVIDER=%s\n' "$AI_PROVIDER"
+            printf 'AI_API_KEY=%s\n' "$AI_API_KEY"
+            printf 'AI_MODEL=%s\n' "$AI_MODEL"
+            printf 'AI_BASE_URL=%s\n' "$AI_BASE_URL"
+            printf 'AI_TIMEOUT_SECONDS=20\n'
+            printf 'AI_MAX_RETRIES=2\n'
+            printf 'ROOM_IDLE_TIMEOUT_MINUTES=30\n'
+            printf 'PLAYER_RECONNECT_GRACE_SECONDS=20\n'
+            printf 'GAME_DECISION_TIMEOUT_SECONDS=60\n'
+            printf 'MAX_PLAYERS_PER_ROOM=12\n'
+            printf 'MAX_CHAT_MESSAGE_LENGTH=200\n'
+            printf 'MAX_THEME_LENGTH=120\n'
+            printf 'RUST_LOG=info\n'
+          } > .env.production
+          rsync -az \
+            -e "ssh -i ~/.ssh/vps_key" \
+            .env.production "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/.env.production"
+          rm .env.production
+
+      - name: Build, start, and verify
+        run: |
+          set -eu
+          ssh -i ~/.ssh/vps_key "$VPS_USER@$VPS_HOST" \
+            "DEPLOY_PATH='$DEPLOY_PATH' bash -s" <<'REMOTE'
+          set -eu
+          docker network create web >/dev/null 2>&1 || true
+          cd "$DEPLOY_PATH"
+          docker compose --env-file .env.production -f docker-compose.prod.yml build --pull
+          docker compose --env-file .env.production -f docker-compose.prod.yml up -d --remove-orphans
+
+          for attempt in $(seq 1 30); do
+            if docker compose --env-file .env.production -f docker-compose.prod.yml \
+              exec -T server curl --fail --silent http://127.0.0.1:8080/health >/dev/null \
+              && docker compose --env-file .env.production -f docker-compose.prod.yml \
+              exec -T web wget --quiet --output-document=- http://127.0.0.1:8080/healthz >/dev/null; then
+              docker compose --env-file .env.production -f docker-compose.prod.yml ps
+              exit 0
+            fi
+            sleep 3
+          done
+
+          docker compose --env-file .env.production -f docker-compose.prod.yml ps
+          docker compose --env-file .env.production -f docker-compose.prod.yml logs --tail=150
+          exit 1
+          REMOTE

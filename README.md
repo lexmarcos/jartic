@@ -35,7 +35,7 @@ some da memória do servidor.
 
 ## Rodando localmente
 
-Pré-requisitos: **Rust 1.75+** e **Node 20+**.
+Pré-requisitos: **Rust estável** e **Node 22+**.
 
 ### 0. Configuração (opcional)
 
@@ -121,9 +121,47 @@ docker compose up --build
 # Backend — 83 testes (pontuação, escolhas, dicas, máquina de estados, permissões...)
 cd apps/server && cargo test && cargo clippy --all-targets
 
-# Frontend — 55 testes (schemas Zod, reducer, views, mapeamento model → view)
+# Frontend — 56 testes (schemas Zod, reducer, views, mapeamento model → view)
 cd apps/web && npm test && npx tsc -b && npm run lint
 ```
+
+## Produção
+
+O workflow `.github/workflows/production.yml` valida backend e frontend em pull
+requests e, após um push na `main` ou execução manual, implanta a aplicação em
+`/opt/apps/jartic`. A stack de produção usa `docker-compose.prod.yml`, entra na
+rede Docker externa `web` e publica os aliases internos esperados pelo proxy:
+
+- `jartic-web:8080`
+- `jartic-server:8080`
+
+O domínio público é `https://jartic.pro`. O Caddy compartilhado encaminha
+`/api/*`, `/ws` e `/health` ao servidor; as demais rotas vão para o frontend.
+Nenhuma porta da aplicação é publicada diretamente pela VPS.
+
+Configure o GitHub Environment `production` com estes secrets:
+
+- `VPS_HOST`
+- `VPS_USER`
+- `VPS_SSH_KEY`
+- `VPS_SSH_KNOWN_HOSTS`
+- `JARTIC_AI_API_KEY` (opcional; sem ele o gerador local continua funcionando)
+
+Variáveis opcionais:
+
+- `JARTIC_DEPLOY_PATH` (padrão: `/opt/apps/jartic`)
+- `JARTIC_AI_PROVIDER` (padrão: `mock`)
+- `JARTIC_AI_MODEL`
+- `JARTIC_AI_BASE_URL`
+
+Antes do primeiro deploy, a VPS precisa ter Docker, Docker Compose e `rsync`, e
+a rede compartilhada deve existir:
+
+```bash
+docker network create web
+```
+
+O repositório `vps-infra` é responsável por servir `jartic.pro` com HTTPS.
 
 ## Estrutura
 
