@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { chatInputSchema } from './gameChat.schema';
 import type { ChatRow, GameChatProps } from './gameChat.types';
@@ -14,19 +14,31 @@ const FEEDBACK_BY_OUTCOME = {
   blocked: { tone: 'bad' as const, text: 'Sem entregar a resposta, hein!' },
 };
 
+/**
+ * Cola a lista no fim sempre que ela recebe linhas novas.
+ *
+ * O gatilho é a identidade das linhas, e não a quantidade: o histórico é
+ * cortado em `MAX_CHAT` no reducer da conexão, então a partir desse teto o
+ * total para de crescer — uma dependência por tamanho congelaria a rolagem
+ * justamente na sala mais movimentada. `useLayoutEffect` faz o ajuste antes da
+ * pintura, para a mensagem nova não aparecer fora de vista por um quadro.
+ */
+function useStickToBottom(rows: ChatRow[]) {
+  const ref = useRef<HTMLUListElement>(null);
+
+  useLayoutEffect(() => {
+    const list = ref.current;
+    if (list) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, [rows]);
+
+  return ref;
+}
+
 /** Estado do chat: rascunho, envio e rolagem automática. */
 export function useGameChatModel(props: GameChatProps) {
   const [draft, setDraft] = useState('');
-  const listRef = useRef<HTMLUListElement>(null);
-  const recordsRef = useRef<HTMLUListElement>(null);
-
-  useEffect(() => {
-    for (const list of [listRef.current, recordsRef.current]) {
-      if (list) {
-        list.scrollTop = list.scrollHeight;
-      }
-    }
-  }, [props.messages.length]);
 
   const rows = useMemo<ChatRow[]>(
     () =>
@@ -53,6 +65,9 @@ export function useGameChatModel(props: GameChatProps) {
       ),
     [rows],
   );
+
+  const listRef = useStickToBottom(guessRows);
+  const recordsRef = useStickToBottom(recordRows);
 
   const handleSubmit = useCallback(() => {
     const result = chatInputSchema.safeParse(draft);

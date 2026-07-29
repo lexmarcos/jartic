@@ -68,6 +68,37 @@ fn map_status(status: reqwest::StatusCode, body: &str) -> WordGenerationError {
     ))
 }
 
+/// Teto de itens pedidos em uma única chamada. Acima disso os modelos começam
+/// a inventar para preencher a lista, o que é pior que devolver menos.
+const MAX_REQUESTED_WORDS: usize = 48;
+
+/// Quantos itens pedir ao provedor para entregar `amount` palavras jogáveis.
+///
+/// Boa parte do que a IA devolve morre em `sanitize_candidates`: repetições,
+/// rótulos de categoria, itens longos demais e termos já usados na sala. Pedir
+/// com folga custa poucos tokens de saída e evita cair na lista de reserva por
+/// faltar uma ou duas palavras.
+fn request_amount(amount: usize) -> usize {
+    (amount + amount / 2 + 6).min(MAX_REQUESTED_WORDS)
+}
+
+/// Sorteia os candidatos antes de cortar o excedente.
+///
+/// Os modelos listam os itens mais óbvios primeiro e `sanitize_candidates`
+/// descarta o que sobra pelo fim. Sem sortear, a folga pedida em
+/// `request_amount` seria inútil: duas salas com o mesmo tema receberiam quase
+/// sempre as mesmas palavras, na mesma ordem.
+fn shuffled(mut candidates: Vec<String>) -> Vec<String> {
+    candidates.shuffle(&mut rand::thread_rng());
+    candidates
+}
+
+/// `thinking` é uma extensão da DeepSeek à API da OpenAI; mandar esse campo
+/// para outro provedor compatível pode virar HTTP 400.
+fn supports_thinking_toggle(base_url: &str) -> bool {
+    base_url.to_lowercase().contains("deepseek")
+}
+
 fn looks_like_refusal(content: &str) -> bool {
     let normalized = content.trim().to_lowercase().replace(['’', '‘'], "'");
     [
@@ -101,10 +132,19 @@ pub struct OpenAiWordGenerator {
     api_key: String,
     model: String,
     base_url: String,
+    /// Os modelos DeepSeek V4 ligam o modo de raciocínio por padrão. Listar
+    /// palavras desenháveis não precisa disso: só custa latência e tokens de
+    /// saída, e ainda atrapalha o `response_format` JSON.
+    disable_thinking: bool,
 }
 
 impl OpenAiWordGenerator {
     pub fn new(client: reqwest::Client, config: &AiConfig) -> Self {
+        let base_url = config
+            .base_url
+            .clone()
+            .unwrap_or_else(|| "https://api.openai.com/v1".to_string());
+
         Self {
             client,
             api_key: config.api_key.clone().unwrap_or_default(),
@@ -113,10 +153,8 @@ impl OpenAiWordGenerator {
             } else {
                 config.model.clone()
             },
-            base_url: config
-                .base_url
-                .clone()
-                .unwrap_or_else(|| "https://api.openai.com/v1".to_string()),
+            disable_thinking: supports_thinking_toggle(&base_url),
+            base_url,
         }
     }
 }
@@ -135,7 +173,7 @@ impl WordGenerator for OpenAiWordGenerator {
             return Err(WordGenerationError::Unauthorized);
         }
 
-        let body = json!({
+        let mut body = json!({
             "model": self.model,
             "response_format": { "type": "json_object" },
             "messages": [
@@ -143,6 +181,10 @@ impl WordGenerator for OpenAiWordGenerator {
                 { "role": "user", "content": build_user_prompt(&request) }
             ]
         });
+
+        if self.disable_thinking {
+            body["thinking"] = json!({ "type": "disabled" });
+        }
 
         let response = self
             .client
@@ -235,7 +277,7 @@ impl WordGenerator for AnthropicWordGenerator {
         // `top_p`, `top_k`) com HTTP 400, portanto o corpo é mínimo.
         let body = json!({
             "model": self.model,
-            "max_tokens": 1024,
+            "max_tokens": 2048,
             "system": build_system_prompt(&request.language),
             "messages": [
                 { "role": "user", "content": build_user_prompt(&request) }
@@ -420,6 +462,9 @@ impl WordService {
         used_keys: &HashSet<String>,
     ) -> Result<GeneratedWords, WordGenerationError> {
         let mut last_error: Option<WordGenerationError> = None;
+        // As tentativas se somam: uma resposta curta deixa de ser desperdício e
+        // vira estoque para a próxima.
+        let mut pool: Vec<String> = Vec::new();
 
         for attempt in 0..=self.max_retries {
             let permit = match self.reserve_provider_request() {
@@ -436,7 +481,7 @@ impl WordService {
 
             let request = GenerateWordsRequest {
                 theme: theme.to_string(),
-                amount: amount + 3,
+                amount: request_amount(amount),
                 previously_used_words: previously_used.to_vec(),
                 language: language.to_string(),
             };
@@ -464,7 +509,8 @@ impl WordService {
                     }
                 }
                 Ok(Ok(candidates)) => {
-                    let words = sanitize_candidates(candidates, used_keys, amount);
+                    pool.extend(candidates);
+                    let words = sanitize_candidates(shuffled(pool.clone()), used_keys, amount);
                     if words.len() >= amount {
                         return Ok(GeneratedWords {
                             words,
@@ -481,6 +527,36 @@ impl WordService {
                         "quantidade insuficiente".into(),
                     ));
                 }
+            }
+        }
+
+        // O que a IA entregou pertence ao tema pedido e vale mais que a lista
+        // genérica, mesmo sem completar o lote: aproveitamos tudo e preenchemos
+        // apenas o buraco que sobrou.
+        let from_ai = sanitize_candidates(shuffled(pool), used_keys, amount);
+        if !from_ai.is_empty() {
+            let obtained = from_ai.len();
+            let missing = amount.saturating_sub(obtained);
+
+            let mut used_with_partial = used_keys.clone();
+            used_with_partial.extend(from_ai.iter().map(|word| dedupe_key(word)));
+
+            let mut words = from_ai;
+            words.extend(fallback_words(&used_with_partial, missing));
+
+            if words.len() >= amount {
+                tracing::warn!(
+                    obtained,
+                    missing,
+                    "completando o lote com a lista de reserva"
+                );
+                return Ok(GeneratedWords {
+                    words,
+                    warning: Some(
+                        "A IA devolveu poucas palavras deste tema. Completamos a rodada com algumas genéricas."
+                            .to_string(),
+                    ),
+                });
             }
         }
 
@@ -654,6 +730,136 @@ mod tests {
             .warning
             .as_deref()
             .is_some_and(|message| message.contains("pedidos demais")));
+    }
+
+    #[test]
+    fn requests_extra_items_to_survive_validation() {
+        assert_eq!(request_amount(24), 42);
+        assert_eq!(request_amount(4), 12);
+        assert_eq!(request_amount(100), MAX_REQUESTED_WORDS);
+    }
+
+    #[test]
+    fn only_deepseek_gets_the_thinking_toggle() {
+        // As duas formas aceitas pela DeepSeek, com e sem o sufixo `/v1`.
+        assert!(supports_thinking_toggle("https://api.deepseek.com"));
+        assert!(supports_thinking_toggle("https://api.deepseek.com/v1"));
+        assert!(!supports_thinking_toggle("https://api.openai.com/v1"));
+    }
+
+    #[tokio::test]
+    async fn keeps_theme_words_and_completes_only_the_gap() {
+        struct ShortGenerator;
+
+        #[async_trait]
+        impl WordGenerator for ShortGenerator {
+            fn name(&self) -> &'static str {
+                "short"
+            }
+
+            async fn generate_words(
+                &self,
+                _request: GenerateWordsRequest,
+            ) -> Result<Vec<String>, WordGenerationError> {
+                Ok(vec!["Aldia".into(), "Sir Alonne".into()])
+            }
+        }
+
+        let service = WordService::new(Arc::new(ShortGenerator), Duration::from_secs(1), 1);
+        let generated = service
+            .generate("Bosses de Dark Souls 2", 5, "pt-BR", &[], &HashSet::new())
+            .await
+            .expect("lote completado");
+
+        assert_eq!(generated.words.len(), 5);
+        // A ordem depende do sorteio; o que importa é nada do tema ter sumido.
+        for word in ["Aldia", "Sir Alonne"] {
+            assert!(
+                generated.words.iter().any(|item| item == word),
+                "palavra do tema descartada: {word}"
+            );
+        }
+        assert!(generated
+            .warning
+            .as_deref()
+            .is_some_and(|message| message.contains("poucas palavras")));
+    }
+
+    #[tokio::test]
+    async fn the_same_theme_does_not_always_yield_the_same_words() {
+        struct WideGenerator;
+
+        #[async_trait]
+        impl WordGenerator for WideGenerator {
+            fn name(&self) -> &'static str {
+                "wide"
+            }
+
+            async fn generate_words(
+                &self,
+                _request: GenerateWordsRequest,
+            ) -> Result<Vec<String>, WordGenerationError> {
+                Ok(FALLBACK_WORDS.iter().map(|word| word.to_string()).collect())
+            }
+        }
+
+        let service = WordService::new(Arc::new(WideGenerator), Duration::from_secs(1), 0);
+        let mut seen: HashSet<String> = HashSet::new();
+
+        for _ in 0..5 {
+            let generated = service
+                .generate("Tema", 4, "pt-BR", &[], &HashSet::new())
+                .await
+                .expect("geração bem-sucedida");
+            seen.extend(generated.words);
+        }
+
+        // Sem sorteio, as cinco chamadas devolveriam exatamente as mesmas 4
+        // primeiras palavras da lista.
+        assert!(
+            seen.len() > 4,
+            "as palavras escolhidas não variaram: {seen:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn sums_partial_responses_across_attempts() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct DrippingGenerator(AtomicUsize);
+
+        #[async_trait]
+        impl WordGenerator for DrippingGenerator {
+            fn name(&self) -> &'static str {
+                "dripping"
+            }
+
+            async fn generate_words(
+                &self,
+                _request: GenerateWordsRequest,
+            ) -> Result<Vec<String>, WordGenerationError> {
+                let call = self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(FALLBACK_WORDS
+                    .iter()
+                    .skip(call * 3)
+                    .take(3)
+                    .map(|word| word.to_string())
+                    .collect())
+            }
+        }
+
+        let service = WordService::new(
+            Arc::new(DrippingGenerator(AtomicUsize::new(0))),
+            Duration::from_secs(1),
+            1,
+        );
+        let generated = service
+            .generate("Tema", 6, "pt-BR", &[], &HashSet::new())
+            .await
+            .expect("lote somado entre tentativas");
+
+        assert_eq!(generated.words.len(), 6);
+        assert!(generated.warning.is_none());
     }
 
     #[tokio::test]

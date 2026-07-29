@@ -347,6 +347,37 @@ describe('GameChat', () => {
     expect(onSend).toHaveBeenCalledWith('tucano');
   });
 
+  it('rola para o fim mesmo depois de o histórico bater no teto', () => {
+    const guess = (index: number) => ({
+      id: `m${index}`,
+      kind: 'player' as const,
+      authorId: 'p2',
+      authorName: 'Jhow',
+      text: `palpite ${index}`,
+    });
+    const full = Array.from({ length: 120 }, (_, index) => guess(index));
+
+    const { container, rerender } = render(<GameChat {...chatProps} messages={full} />);
+    const list = container.querySelector('.game-chat__messages') as HTMLUListElement;
+
+    // jsdom não faz layout: fixamos a altura e observamos a escrita em scrollTop.
+    let scrollTop = 0;
+    Object.defineProperty(list, 'scrollHeight', { value: 900, configurable: true });
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+
+    // O reducer corta o histórico em MAX_CHAT: daqui em diante chega mensagem
+    // nova sem o total mudar.
+    rerender(<GameChat {...chatProps} messages={[...full.slice(1), guess(120)]} />);
+
+    expect(list.scrollTop).toBe(900);
+  });
+
   it('avisa o desenhista para não entregar a palavra', () => {
     render(<GameChat {...chatProps} isDrawer canGuess={false} />);
     expect(
