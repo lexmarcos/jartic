@@ -1,175 +1,178 @@
-# Protocolo WebSocket do Jartic
+# Jartic WebSocket protocol
 
-## Conexão
+## Connection
 
 ```
-GET /ws?roomId=<CÓDIGO>&sessionToken=<token>
+GET /ws?roomId=<CODE>&sessionToken=<token>
 ```
 
-O `sessionToken` vem de `POST /api/rooms` ou `POST /api/rooms/:roomId/join`. O
-servidor valida antes do upgrade e responde:
+The `sessionToken` comes from `POST /api/rooms` or
+`POST /api/rooms/:roomId/join`. The server validates it before the upgrade and
+answers:
 
-| Situação | Resposta |
+| Situation | Response |
 | --- | --- |
-| Sala inexistente | `404` |
-| Sala já encerrada | `410` |
-| Token desconhecido | `401` |
+| Room does not exist | `404` |
+| Room already closed | `410` |
+| Unknown token | `401` |
 
-Depois do upgrade o cliente envia `join_room` e recebe `room.snapshot`.
+After the upgrade the client sends `join_room` and receives `room.snapshot`.
 
-**Heartbeat:** o servidor manda um ping a cada 20 s e derruba conexões sem
-tráfego por 60 s. Frames acima de 96 KB são descartados.
+**Heartbeat:** the server sends a ping every 20 s and drops connections with no
+traffic for 60 s. Frames larger than 96 KB are discarded.
 
 ## Envelope
 
-Todo evento **do servidor** carrega:
+Every event **from the server** carries:
 
 ```jsonc
 {
-  "type": "round.started",       // discriminador
-  "eventId": "uuid",             // usado para deduplicar após reconexão
-  "timestamp": 1730000000000,    // relógio do servidor, em ms
-  "roomId": "ABC123"             // quando aplicável
-  // ...campos específicos do evento
+  "type": "round.started",       // discriminator
+  "eventId": "uuid",             // used to deduplicate after reconnection
+  "timestamp": 1730000000000,    // server clock, in ms
+  "roomId": "ABC123"             // when applicable
+  // ...event-specific fields
 }
 ```
 
-Eventos com prazo trazem também `serverTime`, para o cliente medir seu próprio
-desvio de relógio. **Nenhum prazo é calculado no navegador**: o servidor envia o
-instante final absoluto (`choiceEndsAt`, `endsAt`, `phaseEndsAt`,
+Events with a deadline also carry `serverTime`, so the client can measure its
+own clock drift. **No deadline is computed in the browser**: the server sends
+the absolute final instant (`choiceEndsAt`, `endsAt`, `phaseEndsAt`,
 `decisionEndsAt`).
 
-## Eventos do cliente → servidor
+## Client → server events
 
-| `type` | Campos | Quem pode | O que faz |
+| `type` | Fields | Who can | What it does |
 | --- | --- | --- | --- |
-| `join_room` | — | qualquer | Pede o estado oficial completo |
-| `leave_room` | — | qualquer | Sai da sala definitivamente |
-| `start_game` | — | **líder** | Inicia a partida (mínimo 2 conectados) |
-| `submit_guess` | `text` | qualquer | Palpite durante a rodada |
-| `choose_word` | `roundId`, `choiceIndex` | **desenhista** | Escolhe uma das duas opções privadas |
-| `request_hint` | `roundId` | **desenhista** | Dá uma dica manual antes do primeiro acerto |
-| `chat_message` | `text` | qualquer | Mensagem de chat |
-| `draw.stroke` | `strokeId`, `color`, `width`, `tool`, `points[]` | **desenhista** | Lote de pontos do traço |
-| `draw.clear` | — | **desenhista** | Limpa o quadro |
-| `draw.undo` | `strokeId` | **desenhista** | Remove um traço |
-| `kick_player` | `playerId` | **líder** | Remove alguém da sala |
-| `update_settings` | `settings` | **líder** | Só antes da partida |
-| `continue_game` | `mode`, `theme?` | **líder** | `sameTheme` \| `newTheme` |
-| `finish_room` | — | **líder** | Encerra e apaga a sala |
-| `ping` | — | qualquer | Responde `pong` |
+| `join_room` | — | anyone | Asks for the full official state |
+| `leave_room` | — | anyone | Leaves the room for good |
+| `start_game` | — | **leader** | Starts the match (minimum 2 connected) |
+| `submit_guess` | `text` | anyone | Guess during the round |
+| `choose_word` | `roundId`, `choiceIndex` | **drawer** | Picks one of the two private options |
+| `request_hint` | `roundId` | **drawer** | Gives a manual hint before the first correct guess |
+| `chat_message` | `text` | anyone | Chat message |
+| `draw.stroke` | `strokeId`, `color`, `width`, `tool`, `points[]` | **drawer** | Batch of stroke points |
+| `draw.clear` | — | **drawer** | Clears the board |
+| `draw.undo` | `strokeId` | **drawer** | Removes a stroke |
+| `kick_player` | `playerId` | **leader** | Removes someone from the room |
+| `update_settings` | `settings` | **leader** | Only before the match |
+| `continue_game` | `mode`, `theme?` | **leader** | `sameTheme` \| `newTheme` |
+| `finish_room` | — | **leader** | Closes and deletes the room |
+| `ping` | — | anyone | Answers `pong` |
 
-O servidor **não confia na classificação do cliente**: `submit_guess` e
-`chat_message` caem no mesmo caminho e é o servidor que decide se aquilo é
-palpite, acerto ou conversa, conforme a fase e a situação do jogador.
+The server **does not trust the client's classification**: `submit_guess` and
+`chat_message` take the same path and it is the server that decides whether it
+is a guess, a correct answer or just talk, according to the phase and the
+player's situation.
 
-### Limites e validação
+### Limits and validation
 
-| Recurso | Limite |
+| Resource | Limit |
 | --- | --- |
-| Chat e palpites | 5 mensagens por 3 s por jogador |
-| Eventos de desenho | 120 por segundo por jogador |
-| Pontos por evento de desenho | 256 |
-| Traços por rodada | 4 000 |
-| Pontos por rodada | 250 000 |
-| Tamanho da mensagem | `MAX_CHAT_MESSAGE_LENGTH` (200) |
-| Cor | apenas `#rrggbb` |
-| Meta de pontos | inteiro de 30 a 500 |
-| Escolha da palavra | 10 s |
-| Dicas | `min(9, 1 + floor((letras - 1) / 2))` |
-| Espessura | 1 a 72 |
-| Coordenadas | normalizadas, limitadas a `0..=1` |
+| Chat and guesses | 5 messages per 3 s per player |
+| Drawing events | 120 per second per player |
+| Points per drawing event | 256 |
+| Strokes per round | 4,000 |
+| Points per round | 250,000 |
+| Message length | `MAX_CHAT_MESSAGE_LENGTH` (200) |
+| Color | `#rrggbb` only |
+| Score target | integer from 30 to 500 |
+| Word choice | 10 s |
+| Hints | `min(9, 1 + floor((letters - 1) / 2))` |
+| Width | 1 to 72 |
+| Coordinates | normalized, clamped to `0..=1` |
 
-`tool` aceita `pen`, `eraser`, `fill`, `line`, `rectangle`,
-`rectangleFilled`, `circle` e `triangle`. Formas usam o primeiro e o último
-ponto como limites; `fill` usa um único ponto como origem do preenchimento.
+`tool` accepts `pen`, `eraser`, `fill`, `line`, `rectangle`,
+`rectangleFilled`, `circle` and `triangle`. Shapes use the first and last point
+as bounds; `fill` uses a single point as the fill origin.
 
-Eventos com `type` desconhecido ou payload inválido são descartados
-silenciosamente (com log em nível `debug`).
+Events with an unknown `type` or an invalid payload are dropped silently (with a
+`debug`-level log).
 
-## Eventos do servidor → cliente
+## Server → client events
 
-### Sala
+### Room
 
-| `type` | Conteúdo |
+| `type` | Content |
 | --- | --- |
-| `room.snapshot` | Estado oficial completo (`snapshot`) — a única fonte de verdade após reconectar |
+| `room.snapshot` | Full official state (`snapshot`) — the only source of truth after reconnecting |
 | `room.state_changed` | `status`, `statusLabel`, `phaseEndsAt`, `serverTime` |
 | `room.settings_updated` | `settings` |
 | `room.closed` | `reason` (`leaderFinished` \| `decisionTimeout` \| `empty` \| `idle`), `message` |
 
-### Jogadores
+### Players
 
-| `type` | Conteúdo |
+| `type` | Content |
 | --- | --- |
 | `player.joined` | `player`, `players` |
 | `player.left` | `playerId`, `players` |
-| `player.updated` | `player`, `players` (usado em queda/reconexão) |
+| `player.updated` | `player`, `players` (used on drop/reconnect) |
 | `leader.changed` | `leaderId`, `players` |
 
-### Partida
+### Match
 
-| `type` | Conteúdo |
+| `type` | Content |
 | --- | --- |
 | `game.started` | `scoreTarget`, `serverTime` |
 | `round.started` | `round`, `players`, `serverTime` |
-| `round.word_choices` | `roundId`, `choices[2]`, `choiceEndsAt` — **só para o desenhista** |
-| `round.secret_word` | `roundId`, `word`, `maxHints` — **só para o desenhista** |
+| `round.word_choices` | `roundId`, `choices[2]`, `choiceEndsAt` — **drawer only** |
+| `round.secret_word` | `roundId`, `word`, `maxHints` — **drawer only** |
 | `round.hint` | `roundId`, `hintNumber`, `revealed`, `wordLength?`, `wordPattern?`, `roundValue` |
 | `round.skipped` | `roundId`, `drawerId`, `drawerName`, `serverTime` |
 | `round.ended` | `word`, `drawerId`, `drawerName`, `drawerPoints`, `hits[]`, `scoreboard`, `nextPhaseEndsAt` |
 | `game.ended` | `winnerId`, `podium`, `scoreboard`, `decisionEndsAt`, `serverTime` |
 | `score.updated` | `scoreboard`, `players` |
 
-> `round.started` é emitido **duas vezes** quando há escolha: primeiro na fase
-> `choosing`, sem `endsAt` nem qualquer informação sobre a palavra, e novamente
-> ao entrar em `drawing`. Os dois eventos carregam o mesmo `round.id`.
+> `round.started` is emitted **twice** when there is a choice: first in the
+> `choosing` phase, with no `endsAt` and no information at all about the word,
+> and again when entering `drawing`. Both events carry the same `round.id`.
 
-`PublicRound` omite `wordLength` e `wordPattern` até que uma dica os revele.
-Durante `choosing`, expõe apenas `choiceEndsAt`; durante `drawing`, expõe
-`endsAt`. As duas opções nunca entram em snapshot ou evento público.
+`PublicRound` omits `wordLength` and `wordPattern` until a hint reveals them.
+During `choosing` it exposes only `choiceEndsAt`; during `drawing` it exposes
+`endsAt`. The two options never enter a snapshot or a public event.
 
-### Pontuação e fim da partida
+### Scoring and end of match
 
-A rodada vale `V = max(1, 10 - dicas)`. O primeiro acerto recebe `V`, o segundo
-`V - 1` e os demais continuam decrescendo até o mínimo de 1. No primeiro acerto,
-o desenhista recebe `V + 1`; em cada acerto adicional, recebe mais 2.
+The round is worth `V = max(1, 10 - hints)`. The first correct guess gets `V`,
+the second `V - 1` and the rest keep decreasing down to a minimum of 1. On the
+first correct guess the drawer gets `V + 1`; on each additional correct guess,
+2 more.
 
-Os dois créditos são aplicados na mesma transição. Quando alguém alcança
-`scoreTarget`, o desenho termina imediatamente, `round.ended` mantém a resposta
-no quadro por 8 s e só então `game.ended` abre o pódio. Se desenhista e
-palpiteiro cruzarem a meta juntos, vence quem ficou com mais pontos; no empate
-exato, vence o palpiteiro.
+Both credits are applied in the same transition. When someone reaches
+`scoreTarget`, drawing ends immediately, `round.ended` keeps the answer on the
+board for 8 s and only then `game.ended` opens the podium. If the drawer and a
+guesser cross the target together, whoever has more points wins; on an exact
+tie, the guesser wins.
 
-### Desenho
+### Drawing
 
-| `type` | Conteúdo |
+| `type` | Content |
 | --- | --- |
 | `draw.stroke` | `roundId`, `strokeId`, `color`, `width`, `tool`, `points[]` |
 | `draw.clear` | `roundId` |
 | `draw.undo` | `roundId`, `strokeId` |
 
-Retransmitidos para todos **menos** o autor (que já desenhou localmente). Quem
-reconecta no meio da rodada recebe todos os traços em `room.snapshot.strokes`; o
-snapshot é descartado ao fim da rodada.
+Rebroadcast to everyone **except** the author (who already drew locally). Anyone
+who reconnects mid-round receives every stroke in `room.snapshot.strokes`; the
+snapshot is discarded at the end of the round.
 
-### Chat e palpites
+### Chat and guesses
 
-| `type` | Conteúdo |
+| `type` | Content |
 | --- | --- |
-| `chat.message` | `message` com `kind`: `system` \| `player` \| `correct` \| `close` \| `join` \| `leave` |
-| `guess.result` | **privado**: `outcome` (`correct` \| `close` \| `wrong` \| `blocked`), `points`, `text` |
-| `error` | `code`, `message` — sempre em linguagem de usuário |
+| `chat.message` | `message` with `kind`: `system` \| `player` \| `correct` \| `close` \| `join` \| `leave` |
+| `guess.result` | **private**: `outcome` (`correct` \| `close` \| `wrong` \| `blocked`), `points`, `text` |
+| `error` | `code`, `message` — always in user-facing language |
 | `pong` | `serverTime` |
 
-Quando alguém acerta, o texto do palpite **não** vai para o chat público — só
-sai `Fulano acertou!` (`kind: "correct"`), e o autor recebe um `guess.result`
-privado com os pontos.
+When someone guesses right, the text of the guess does **not** go to the public
+chat — only `Alice guessed it!` (`kind: "correct"`) goes out, and the author
+receives a private `guess.result` with the points.
 
-## Fluxo típico de uma rodada
+## Typical flow of a round
 
 ```
-servidor                                          desenhista                 palpiteiros
+server                                            drawer                     guessers
    │  round.started (phase: choosing) ──────────────────▶ ─────────────────────────▶
    │  round.word_choices ───────────────────────────────▶
    │  ◀──────────────────────────── choose_word ────────
@@ -177,27 +180,27 @@ servidor                                          desenhista                 pal
    │  round.secret_word ────────────────────────────────▶
    │  ◀──────────────────────────── request_hint ───────
    │  round.hint ───────────────────────────────────────▶ ─────────────────────────▶
-   │  ◀──────────────────────────────── draw.stroke ────
+   │  ◀───────────────────────────────── draw.stroke ───
    │  draw.stroke ──────────────────────────────────────────────────────────────────▶
    │  ◀───────────────────────────────────────────────────────── submit_guess ──────
-   │  guess.result (privado) ───────────────────────────────────────────────────────▶
-   │  chat.message "Fulano acertou!" ───────────────────▶ ─────────────────────────▶
+   │  guess.result (private) ───────────────────────────────────────────────────────▶
+   │  chat.message "Alice guessed it!" ─────────────────▶ ─────────────────────────▶
    │  score.updated ────────────────────────────────────▶ ─────────────────────────▶
-   │             (tempo esgota ou todos acertam)
+   │           (time runs out or everyone guesses)
    │  round.ended ──────────────────────────────────────▶ ─────────────────────────▶
 ```
 
-## Contratos entre Rust e TypeScript
+## Contracts between Rust and TypeScript
 
-Não há geração automática de tipos: os contratos são mantidos em paralelo e
-documentados aqui.
+There is no automatic type generation: the contracts are kept in parallel and
+documented here.
 
 | Rust | TypeScript |
 | --- | --- |
 | `apps/server/src/models/events.rs` | `apps/web/src/services/protocol/events.ts` |
 
-O lado Rust serializa tudo em `camelCase` (`#[serde(rename_all_fields = "camelCase")]`);
-o lado TypeScript **valida em tempo de execução com Zod** antes de deixar
-qualquer evento entrar no estado. Se os contratos divergirem, o evento é
-descartado em vez de corromper a tela — e o teste
-`apps/web/src/__tests__/schemas.test.ts` cobre esse caminho.
+The Rust side serializes everything in `camelCase`
+(`#[serde(rename_all_fields = "camelCase")]`); the TypeScript side **validates
+at runtime with Zod** before letting any event into the state. If the contracts
+diverge, the event is dropped instead of corrupting the screen — and the
+`apps/web/src/__tests__/schemas.test.ts` test covers that path.

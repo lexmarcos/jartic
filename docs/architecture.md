@@ -1,162 +1,164 @@
-# Arquitetura do Jartic
+# Jartic architecture
 
-## Visão geral
+## Overview
 
 ```
-┌───────────────────────────┐        HTTP (criar/entrar/listar)        ┌──────────────────────────┐
+┌───────────────────────────┐          HTTP (create/join/list)         ┌──────────────────────────┐
 │  apps/web (React + Vite)  │ ───────────────────────────────────────▶ │  apps/server (Rust/Axum) │
-│                           │ ◀────────── WebSocket (jogo) ──────────▶ │                          │
+│                           │ ◀────────── WebSocket (game) ──────────▶ │                          │
 │  MVVM + TanStack Query    │                                          │  DashMap<RoomId, Room>   │
 └───────────────────────────┘                                          └────────────┬─────────────┘
-                                                                                    │ trait WordGenerator
+                                                                                    │ WordGenerator trait
                                                                                     ▼
                                                                        ┌──────────────────────────┐
                                                                        │ OpenAI / Anthropic / mock│
                                                                        └──────────────────────────┘
 ```
 
-O servidor é **autoritativo**. O navegador nunca decide pontuação, palavra correta,
-jogador da vez, fim de rodada, fim de partida nem estado da sala — ele apenas
-desenha o que o servidor manda.
+The server is **authoritative**. The browser never decides scoring, the correct
+word, whose turn it is, end of round, end of match or room state — it only draws
+what the server tells it to.
 
-## Por que não existe banco de dados
+## Why there is no database
 
-Nada precisa sobreviver ao fim de uma sala: sem histórico, sem estatística, sem
-ranking permanente, sem usuário persistente. Tudo vive em `DashMap<RoomId,
-Arc<Mutex<Room>>>`. Se o processo reiniciar, todas as salas somem — e isso é
-aceitável por definição do produto. SQLx ficou de fora porque não há dado
-temporário que justifique a complexidade.
+Nothing needs to survive the end of a room: no history, no statistics, no
+permanent ranking, no persistent user. Everything lives in `DashMap<RoomId,
+Arc<Mutex<Room>>>`. If the process restarts, every room disappears — and that's
+acceptable by definition of the product. SQLx was left out because there is no
+temporary data that would justify the complexity.
 
-## O relógio: um ticker global
+## The clock: a global ticker
 
-Em vez de uma task por sala (ou por prazo), há **um único ticker rodando a cada
-250 ms** (`rooms/cleanup.rs`) que percorre todas as salas e aplica:
+Instead of one task per room (or per deadline), there is **a single ticker
+running every 250 ms** (`rooms/cleanup.rs`) that walks every room and applies:
 
-- fim dos 10 s para escolher uma palavra;
-- fim do cronômetro da rodada;
-- fim da tela de resultados;
-- reposição do estoque quando restam menos de 8 palavras;
-- janela de 60 s de decisão do líder;
-- tolerância de reconexão de cada jogador;
-- remoção de salas vazias e ociosas.
+- the end of the 10 s to choose a word;
+- the end of the round timer;
+- the end of the results screen;
+- restocking the word pool when fewer than 8 words are left;
+- the leader's 60 s decision window;
+- each player's reconnection grace period;
+- removal of empty and idle rooms.
 
-Isso mantém o relógio inteiramente no servidor, evita dezenas de tasks
-concorrentes e torna cada transição testável de forma síncrona.
+This keeps the clock entirely on the server, avoids dozens of concurrent tasks
+and makes every transition testable synchronously.
 
-## Concorrência e locks
+## Concurrency and locks
 
-Cada sala é um `Arc<parking_lot::Mutex<Room>>`. A regra é simples e vale para
-todo o código: **nunca `await` com o lock em mãos**. As funções da máquina de
-estados são síncronas, emitem eventos por canais `mpsc::UnboundedSender` (envio
-não bloqueante) e devolvem `SideEffect`s — `RemoveRoom` e `GenerateWords` — que
-o chamador executa **depois** de soltar o lock.
+Each room is an `Arc<parking_lot::Mutex<Room>>`. The rule is simple and holds
+across the whole codebase: **never `await` while holding the lock**. The state
+machine functions are synchronous, emit events through
+`mpsc::UnboundedSender` channels (non-blocking send) and return `SideEffect`s —
+`RemoveRoom` and `GenerateWords` — that the caller runs **after** releasing the
+lock.
 
-## Máquina de estados da sala
+## Room state machine
 
 ```
-        criar sala
+        create room
             │
             ▼
-        ┌────────┐   start_game    ┌─────────────────┐   palavras prontas   ┌─────────┐
+        ┌────────┐   start_game    ┌─────────────────┐     words ready      ┌─────────┐
         │Waiting │────────────────▶│ GeneratingWords │─────────────────────▶│ Playing │
         └────────┘                 └─────────────────┘                      └────┬────┘
-            ▲                              │ falha da IA                         │ fim da rodada
+            ▲                              │ AI failure                          │ round over
             └──────────────────────────────┘                                     ▼
                                                                           ┌──────────────┐
-                                            meta não atingida ◀──────────│ RoundResults │
+                                           target not reached ◀──────────│ RoundResults │
                                                                           └──────┬───────┘
-                                                                                 │ alguém atingiu a meta
+                                                                                 │ someone reached the target
                                                                                  ▼
-                                                          continuar        ┌─────────────┐
+                                                          continue         ┌─────────────┐
                               GeneratingWords ◀───────────────────────────│ GameResults │
                                                                           └──────┬──────┘
-                                                    finalizar ou 60 s sem resposta│
+                                                     finish or 60 s with no answer│
                                                                                  ▼
                                                                           ┌──────────┐
-                                                                          │ Finished │──▶ removida da memória
+                                                                          │ Finished │──▶ removed from memory
                                                                           └──────────┘
 ```
 
-`Playing` tem duas subfases internas: `Choosing` (10 s, duas opções privadas) e
-`Drawing`. O cronômetro de desenho só começa depois da escolha. Se o desenhista
-não responder, as duas opções permanecem consumidas e a rotação avança.
+`Playing` has two internal sub-phases: `Choosing` (10 s, two private options)
+and `Drawing`. The drawing timer only starts after the choice. If the drawer
+doesn't answer, both options stay consumed and the rotation moves on.
 
-Saídas extras para `Finished`: sala vazia, sala ociosa (`ROOM_IDLE_TIMEOUT_MINUTES`)
-e `finish_room` do líder.
+Extra exits to `Finished`: empty room, idle room (`ROOM_IDLE_TIMEOUT_MINUTES`)
+and the leader's `finish_room`.
 
-## O sigilo da palavra
+## Keeping the word secret
 
-A palavra escolhida vive em `ActiveRound.word` e sai de lá em exatamente dois
-lugares:
+The chosen word lives in `ActiveRound.word` and leaves it in exactly two places:
 
-1. `round.secret_word`, enviado **só** para o desenhista;
-2. `round.ended`, depois que a rodada já acabou.
+1. `round.secret_word`, sent **only** to the drawer;
+2. `round.ended`, after the round is already over.
 
-Ela nunca aparece em `room.snapshot`, em log (`tracing` registra número da rodada,
-nunca a palavra), em mensagem de erro ou no `sessionStorage` do navegador. O chat
-do desenhista e de quem já acertou passa por `reveals_word`, que bloqueia a
-mensagem antes de ela virar evento público.
+It never shows up in `room.snapshot`, in a log (`tracing` records the round
+number, never the word), in an error message or in the browser's
+`sessionStorage`. Chat from the drawer and from anyone who already guessed goes
+through `reveals_word`, which blocks the message before it becomes a public
+event.
 
-As opções vivem em `ActiveRound.word_choices` e saem apenas por
-`round.word_choices`, também privado. Ambas entram no histórico de palavras
-usadas assim que são oferecidas. Uma revanche com o mesmo tema preserva esse
-histórico; trocar o tema o reinicia.
+The options live in `ActiveRound.word_choices` and only go out through
+`round.word_choices`, which is also private. Both enter the history of used
+words as soon as they are offered. A rematch with the same theme preserves that
+history; changing the theme resets it.
 
-## Abstração de IA
+## AI abstraction
 
-`ai/provider.rs` define `trait WordGenerator`. Existem três implementações
-(`openai`, `anthropic`, `mock`) e nenhuma parte do jogo conhece qualquer uma
-delas. Em volta, `WordService` cuida de timeout, retry limitado, tratamento de
-rate limit e queda para uma lista de reserva.
+`ai/provider.rs` defines the `WordGenerator` trait. There are three
+implementations (`openai`, `anthropic`, `mock`) and no part of the game knows
+about any of them. Around it, `WordService` handles timeout, limited retry,
+rate-limit handling and falling back to a reserve list.
 
-Toda geração carrega um `generation_id`. Se a sala for reiniciada, continuada ou
-encerrada enquanto a IA responde, o resultado antigo é descartado em vez de
-corromper a partida.
+Every generation carries a `generation_id`. If the room is restarted, continued
+or closed while the AI is answering, the stale result is discarded instead of
+corrupting the match.
 
-A primeira geração traz 24 palavras. O ticker pede uma reposição em segundo
-plano quando o estoque cai abaixo de 8, excluindo tudo que já foi oferecido ou
-continua na fila.
+The first generation brings 24 words. The ticker requests a background restock
+when the pool drops below 8, excluding everything that has already been offered
+or is still queued.
 
-A validação final é sempre do servidor: `ai/validation.rs` limpa numeração e
-Markdown, corta itens longos demais e deduplica com `dedupe_key`, que ignora
-maiúsculas, acentos, espaços e marca de plural por token — "As Muralhas" e
-"as muralha" colidem.
+Final validation is always the server's job: `ai/validation.rs` strips numbering
+and Markdown, cuts items that are too long and deduplicates with `dedupe_key`,
+which ignores case, accents, spaces and the plural marker per token — "The
+Walls" and "the wall" collide.
 
 ## Frontend: MVVM
 
-Cada página e componente relevante segue a mesma estrutura:
+Every page and relevant component follows the same structure:
 
-| Arquivo | Responsabilidade |
+| File | Responsibility |
 | --- | --- |
-| `*.model.ts` | Regras, estado, efeitos, HTTP, WebSocket, dados derivados. Nunca renderiza JSX. |
-| `*.view.tsx` | Só JSX a partir de props. Sem hooks, sem requisições, sem lógica. |
-| `*.viewModel.tsx` | Instancia o model e mapeia para as props da view. Único ponto de montagem. |
-| `*.types.ts` | Props, estados e modelos de exibição. |
-| `*.schema.ts` | Schemas Zod de formulário e de entrada. |
-| `index.tsx` | Exporta apenas o viewModel público. |
+| `*.model.ts` | Rules, state, effects, HTTP, WebSocket, derived data. Never renders JSX. |
+| `*.view.tsx` | Only JSX from props. No hooks, no requests, no logic. |
+| `*.viewModel.tsx` | Instantiates the model and maps it to the view's props. The only mounting point. |
+| `*.types.ts` | Props, states and display models. |
+| `*.schema.ts` | Zod schemas for forms and input. |
+| `index.tsx` | Exports only the public viewModel. |
 
-A regra "view sem hooks" não é só convenção: o ESLint tem uma regra
-`no-restricted-syntax` aplicada a `**/*.view.tsx` que quebra o lint se alguém
-chamar `useState`, `useEffect`, `useMemo`, `useCallback` ou `fetch` numa view.
+The "views without hooks" rule is not just a convention: ESLint has a
+`no-restricted-syntax` rule applied to `**/*.view.tsx` that breaks the lint if
+anyone calls `useState`, `useEffect`, `useMemo`, `useCallback` or `fetch` inside
+a view.
 
-### A conexão WebSocket
+### The WebSocket connection
 
-`services/roomConnection` é o dono do socket. O estado da sala vive num reducer
-puro (`roomConnection.reducer.ts`, totalmente testável) alimentado por eventos
-validados com Zod. Duas decisões importantes:
+`services/roomConnection` owns the socket. The room state lives in a pure
+reducer (`roomConnection.reducer.ts`, fully testable) fed by events validated
+with Zod. Two important decisions:
 
-- **Eventos de desenho não passam pelo reducer.** Eles vão direto para os
-  ouvintes do canvas, senão cada traço causaria um re-render da página inteira.
-- **Deduplicação por `eventId`.** Depois de uma reconexão, reprocessar um evento
-  já visto não muda nada.
+- **Drawing events don't go through the reducer.** They go straight to the
+  canvas listeners, otherwise every stroke would re-render the whole page.
+- **Deduplication by `eventId`.** After a reconnection, reprocessing an event
+  that was already seen changes nothing.
 
-## Riscos conhecidos
+## Known risks
 
-| Risco | Mitigação |
+| Risk | Mitigation |
 | --- | --- |
-| Provedor de IA lento ou fora do ar | timeout + retry limitado + lista de reserva; a sala nunca trava |
-| Flood de eventos de desenho | lotes no cliente, janela de taxa por jogador, limite de pontos por rodada |
-| Desvio de relógio do navegador | prazos absolutos + `serverTime` em cada evento para corrigir o offset |
-| Desenhista some no meio da rodada | período de tolerância; se não voltar, a rodada encerra e o jogo segue |
-| Líder some | tolerância e depois sucessão para o jogador conectado há mais tempo |
-| Muitas salas simultâneas | o ticker é O(salas) a cada 250 ms; acima de alguns milhares vale particionar |
+| Slow or unavailable AI provider | timeout + limited retry + reserve list; the room never locks up |
+| Flood of drawing events | client-side batching, per-player rate window, point cap per round |
+| Browser clock drift | absolute deadlines + `serverTime` in every event to correct the offset |
+| Drawer disappears mid-round | grace period; if they don't come back, the round ends and the game moves on |
+| Leader disappears | grace period and then succession to the longest-connected player |
+| Many simultaneous rooms | the ticker is O(rooms) every 250 ms; past a few thousand it's worth partitioning |

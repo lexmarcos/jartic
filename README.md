@@ -4,54 +4,56 @@
 
 # Jartic
 
-Jogo multiplayer de desenho e adivinhação. A diferença para os clássicos do
-gênero: **o líder da sala escolhe um tema qualquer e uma IA transforma esse tema
-na lista de palavras que serão desenhadas**.
+Multiplayer drawing and guessing game. What sets it apart from the classics of
+the genre: **the room leader picks any theme and an AI turns that theme into the
+list of words to be drawn**.
 
 ```
-Tema: Bosses de Dark Souls 2
+Theme: Dark Souls 2 bosses
   ↓
 ["Aldia", "Sir Alonne", "The Last Giant", "The Pursuer", "Fume Knight", ...]
 ```
 
-A IA não gera imagem nenhuma — quem desenha é você.
+The AI does not generate any images — you are the one drawing.
 
-## Como funciona
+## How it works
 
-1. Um jogador cria a sala e informa o tema.
-2. A IA gera as palavras (o servidor valida tudo e nunca repete nenhuma).
-3. A cada rodada um jogador tem 10 segundos para escolher entre duas palavras
-   secretas; se não escolher, perde a vez.
-4. Durante o desenho, ele pode dar dicas manuais que revelam tamanho e letras,
-   reduzindo em um ponto o valor da rodada.
-5. Os outros tentam adivinhar pelo chat. A pontuação cai pela ordem dos acertos,
-   seguindo as regras do Gartic.
-6. Quem alcançar a meta de pontos vence; a resposta ainda fica 8 segundos no
-   quadro antes do pódio.
+1. A player creates the room and provides the theme.
+2. The AI generates the words (the server validates everything and never
+   repeats any).
+3. Each round a player gets 10 seconds to choose between two secret words; if
+   they don't choose, they lose their turn.
+4. While drawing, they can give manual hints that reveal the length and letters,
+   reducing the round's value by one point.
+5. The others try to guess through the chat. Scoring drops by the order of
+   correct guesses, following Gartic's rules.
+6. Whoever reaches the point goal wins; the answer still stays on the board for
+   8 seconds before the podium.
 
-Salas são **temporárias por definição**. Nada é salvo: sem histórico, sem
-estatística, sem ranking permanente, sem conta de usuário. Quando a sala acaba,
-some da memória do servidor.
+Rooms are **temporary by design**. Nothing is saved: no history, no statistics,
+no permanent ranking, no user account. When the room ends, it disappears from
+the server's memory.
 
-## Rodando localmente
+## Running locally
 
-Pré-requisitos: **Rust estável** e **Node 22+**.
+Prerequisites: **stable Rust** and **Node 22+**.
 
-### 0. Configuração (opcional)
+### 0. Configuration (optional)
 
-Existe **um único `.env`, na raiz do repositório**, e ele serve os dois lados:
+There is **a single `.env`, at the root of the repository**, and it serves both
+sides:
 
 ```bash
 cp .env.example .env
 ```
 
-O backend acha esse arquivo mesmo rodando de `apps/server` (o `dotenvy` sobe
-pelos diretórios pais) e o Vite está apontado para a raiz via `envDir`. Do lado
-do frontend só as variáveis com prefixo `VITE_` são expostas — `AI_API_KEY` na
-raiz **não** entra no bundle.
+The backend finds this file even when running from `apps/server` (`dotenvy`
+walks up the parent directories) and Vite points at the root via `envDir`. On
+the frontend side only variables with the `VITE_` prefix are exposed —
+`AI_API_KEY` at the root does **not** end up in the bundle.
 
-Esse passo é opcional: sem `.env` nenhum, os padrões já sobem um jogo funcional
-com o gerador local de palavras.
+This step is optional: with no `.env` at all, the defaults already bring up a
+working game with the local word generator.
 
 ### 1. Backend
 
@@ -60,20 +62,20 @@ cd apps/server
 cargo run
 ```
 
-O servidor sobe em `http://localhost:8080`. Confira com:
+The server comes up at `http://localhost:8080`. Check it with:
 
 ```bash
 curl http://localhost:8080/health
 # {"status":"ok","activeRooms":0,"wordProvider":"mock"}
 ```
 
-> **Sem chave de IA o jogo funciona.** Com `AI_PROVIDER=mock` (o padrão) o
-> servidor usa um gerador local de palavras desenháveis. É o suficiente para
-> jogar e desenvolver.
+> **The game works without an AI key.** With `AI_PROVIDER=mock` (the default)
+> the server uses a local generator of drawable words. That's enough to play
+> and to develop.
 
 ### 2. Frontend
 
-Em outro terminal:
+In another terminal:
 
 ```bash
 cd apps/web
@@ -81,19 +83,19 @@ npm install
 npm run dev
 ```
 
-Abra `http://localhost:5173`.
+Open `http://localhost:5173`.
 
-### 3. Jogar
+### 3. Play
 
-Abra a mesma sala em duas abas (ou mande o link do convite para alguém). São
-necessários **pelo menos 2 jogadores conectados** para começar.
+Open the same room in two tabs (or send the invite link to someone). **At least
+2 connected players** are required to start.
 
-## Ligando uma IA de verdade
+## Plugging in a real AI
 
-No `.env` da raiz:
+In the root `.env`:
 
 ```env
-# OpenAI (ou qualquer API compatível, via AI_BASE_URL)
+# OpenAI (or any compatible API, via AI_BASE_URL)
 AI_PROVIDER=openai
 AI_API_KEY=sk-...
 AI_MODEL=gpt-4o-mini
@@ -104,9 +106,9 @@ AI_API_KEY=sk-ant-...
 AI_MODEL=claude-opus-5
 ```
 
-A chave fica **só no servidor** — o frontend nunca a vê. Se o provedor falhar,
-o servidor tenta de novo algumas vezes e, se ainda assim não der, joga com uma
-lista de reserva em vez de travar a sala.
+The key stays **on the server only** — the frontend never sees it. If the
+provider fails, the server retries a few times and, if it still doesn't work,
+plays with a fallback list instead of locking up the room.
 
 ## Docker
 
@@ -115,133 +117,134 @@ docker compose up --build
 # frontend: http://localhost:5173   backend: http://localhost:8080
 ```
 
-## Testes e verificações
+## Tests and checks
 
 ```bash
-# Backend — 93 testes (pontuação, escolhas, dicas, máquina de estados, permissões...)
+# Backend — 93 tests (scoring, choices, hints, state machine, permissions...)
 cd apps/server && cargo test && cargo clippy --all-targets
 
-# Frontend — 56 testes (schemas Zod, reducer, views, mapeamento model → view)
+# Frontend — 56 tests (Zod schemas, reducer, views, model → view mapping)
 cd apps/web && npm test && npx tsc -b && npm run lint
 ```
 
-## Produção
+## Production
 
-O workflow `.github/workflows/production.yml` valida backend e frontend em pull
-requests e, após um push na `main` ou execução manual, implanta a aplicação em
-`/opt/apps/jartic`. A stack de produção usa `docker-compose.prod.yml`, entra na
-rede Docker externa `web` e publica os aliases internos esperados pelo proxy:
+The `.github/workflows/production.yml` workflow validates backend and frontend
+on pull requests and, after a push to `main` or a manual run, deploys the
+application to `/opt/apps/jartic`. The production stack uses
+`docker-compose.prod.yml`, joins the external Docker network `web` and publishes
+the internal aliases expected by the proxy:
 
 - `jartic-web:8080`
 - `jartic-server:8080`
 
-O domínio público é `https://jartic.pro`. O Caddy compartilhado encaminha
-`/api/*`, `/ws` e `/health` ao servidor; as demais rotas vão para o frontend.
-Nenhuma porta da aplicação é publicada diretamente pela VPS.
+The public domain is `https://jartic.pro`. The shared Caddy forwards `/api/*`,
+`/ws` and `/health` to the server; all other routes go to the frontend. No
+application port is published directly by the VPS.
 
-Configure o GitHub Environment `production` com estes secrets:
+Configure the `production` GitHub Environment with these secrets:
 
 - `VPS_HOST`
 - `VPS_USER`
 - `VPS_SSH_KEY`
 - `VPS_SSH_KNOWN_HOSTS`
-- `JARTIC_AI_API_KEY` (opcional; sem ele o gerador local continua funcionando)
+- `JARTIC_AI_API_KEY` (optional; without it the local generator keeps working)
 
-Variáveis opcionais:
+Optional variables:
 
-- `JARTIC_DEPLOY_PATH` (padrão: `/opt/apps/jartic`)
-- `JARTIC_AI_PROVIDER` (padrão: `mock`)
+- `JARTIC_DEPLOY_PATH` (default: `/opt/apps/jartic`)
+- `JARTIC_AI_PROVIDER` (default: `mock`)
 - `JARTIC_AI_MODEL`
 - `JARTIC_AI_BASE_URL`
 
-Antes do primeiro deploy, a VPS precisa ter Docker, Docker Compose e `rsync`, e
-a rede compartilhada deve existir:
+Before the first deploy, the VPS needs Docker, Docker Compose and `rsync`, and
+the shared network must exist:
 
 ```bash
 docker network create web
 ```
 
-O repositório `vps-infra` é responsável por servir `jartic.pro` com HTTPS.
+The `vps-infra` repository is responsible for serving `jartic.pro` over HTTPS.
 
-## Estrutura
+## Structure
 
 ```
 jartic/
   apps/
-    server/                 Rust + Axum. Autoritativo, tudo em memória.
+    server/                 Rust + Axum. Authoritative, everything in memory.
       src/
-        api/                HTTP: health e salas
-        websocket/          Conexão, eventos e despacho
-        rooms/              Manager, máquina de estados e ticker global
-        game/               Pontuação, palpites, rodadas e desenho
-        ai/                 trait WordGenerator, provedores e validação
-        models/             Sala, jogador e contratos de eventos
+        api/                HTTP: health and rooms
+        websocket/          Connection, events and dispatch
+        rooms/              Manager, state machine and global ticker
+        game/               Scoring, guesses, rounds and drawing
+        ai/                 WordGenerator trait, providers and validation
+        models/             Room, player and event contracts
     web/                    React + TypeScript + Vite (MVVM)
-      public/logo.png       Única cópia da logo: header, favicon e README
+      public/logo.png       Single copy of the logo: header, favicon and README
       src/
-        services/           HTTP, protocolo WebSocket, sessão
+        services/           HTTP, WebSocket protocol, session
         home/ createRoom/ room/ lobby/ game/ ...
   docs/
-    architecture.md         Decisões, máquina de estados e riscos
-    websocket-protocol.md   Todos os eventos, limites e fluxos
+    architecture.md         Decisions, state machine and risks
+    websocket-protocol.md   All events, limits and flows
 ```
 
-## Decisões que valem explicar
+## Decisions worth explaining
 
-**O servidor é a única fonte de verdade.** Pontuação, palavra correta, jogador da
-vez, fim de rodada, fim de partida e estado da sala são decididos exclusivamente
-no backend. O frontend desenha o que recebe.
+**The server is the single source of truth.** Scoring, the correct word, whose
+turn it is, end of round, end of match and room state are decided exclusively in
+the backend. The frontend draws what it receives.
 
-**Não existe banco de dados.** Como nada precisa sobreviver ao fim da sala, tudo
-vive num `DashMap` em memória. Reiniciar o servidor encerra todas as salas — e
-isso é aceitável por definição do produto.
+**There is no database.** Since nothing needs to survive the end of the room,
+everything lives in an in-memory `DashMap`. Restarting the server ends every
+room — and that's acceptable by definition of the product.
 
-**Um ticker global de 250 ms controla o tempo.** Em vez de espalhar timers, um
-único loop percorre as salas e aplica todos os prazos: escolha da palavra,
-cronômetro da rodada, reposição do estoque, resultados, os 60 s de decisão do
-líder, tolerância de reconexão e limpeza de salas ociosas. O navegador só recebe
-instantes absolutos e o `serverTime` para corrigir o próprio relógio.
+**A global 250 ms ticker controls time.** Instead of spreading timers around, a
+single loop walks the rooms and applies every deadline: word choice, round
+timer, restocking the word pool, results, the leader's 60 s decision window,
+reconnection grace and cleanup of idle rooms. The browser only receives absolute
+instants and the `serverTime` to correct its own clock.
 
-**A palavra secreta é tratada como segredo de verdade.** As duas opções saem
-somente em `round.word_choices`, privado ao desenhista. Depois da escolha, a
-palavra sai em `round.secret_word` (também privado) e em `round.ended` (quando a
-rodada acabou). Nada disso aparece em snapshot, log, erro ou `sessionStorage`.
-Se o desenhista tentar escrever a resposta no chat, a mensagem é bloqueada antes
-de virar evento público.
+**The secret word is treated as a real secret.** The two options go out only in
+`round.word_choices`, private to the drawer. After the choice, the word goes out
+in `round.secret_word` (also private) and in `round.ended` (once the round is
+over). None of it shows up in a snapshot, log, error or `sessionStorage`. If the
+drawer tries to type the answer in the chat, the message is blocked before
+becoming a public event.
 
-**A IA é uma dependência substituível.** Todo o jogo conversa com o
-`trait WordGenerator`; OpenAI, Anthropic e o gerador local são apenas
-implementações. Cada pedido carrega um `generation_id`, então uma resposta que
-chega atrasada — depois de a sala ser continuada ou encerrada — é simplesmente
-descartada.
+**The AI is a replaceable dependency.** The whole game talks to the
+`WordGenerator` trait; OpenAI, Anthropic and the local generator are just
+implementations. Each request carries a `generation_id`, so a response that
+arrives late — after the room has been continued or closed — is simply
+discarded.
 
-**MVVM com fiscal automático.** A separação model/view/viewModel não depende de
-disciplina: uma regra de ESLint aplicada a `**/*.view.tsx` quebra o build se
-alguém usar `useState`, `useEffect`, `useMemo`, `useCallback` ou `fetch` dentro
-de uma view.
+**MVVM with an automatic enforcer.** The model/view/viewModel separation does
+not depend on discipline: an ESLint rule applied to `**/*.view.tsx` breaks the
+build if anyone uses `useState`, `useEffect`, `useMemo`, `useCallback` or
+`fetch` inside a view.
 
-**O visual é proposital.** Bordas grossas, botões que afundam ao clicar,
-gradientes duros, sombras sólidas e painéis com barra de título — a estética de
-portal de jogos de 2005, construída em cima da paleta da própria logo. Tudo em
-variáveis CSS (`apps/web/src/shared/styles/tokens.css`), responsivo, navegável
-por teclado e com `prefers-reduced-motion` respeitado.
+**The look is deliberate.** Thick borders, buttons that sink when clicked, hard
+gradients, solid shadows and panels with title bars — the aesthetic of a 2005
+gaming portal, built on top of the logo's own palette. All of it in CSS
+variables (`apps/web/src/shared/styles/tokens.css`), responsive, keyboard
+navigable and respecting `prefers-reduced-motion`.
 
-## Variáveis de ambiente
+## Environment variables
 
-Veja `.env.example` na raiz. As principais:
+See `.env.example` at the root. The main ones:
 
-| Variável | Padrão | O que faz |
+| Variable | Default | What it does |
 | --- | --- | --- |
-| `SERVER_PORT` | `8080` | Porta do backend |
-| `FRONTEND_ORIGIN` | `http://localhost:5173` | Origens liberadas no CORS (lista separada por vírgula) |
-| `AI_PROVIDER` | `mock` | `openai`, `anthropic` ou `mock` |
-| `AI_API_KEY` | — | Sem ela, cai no gerador local |
-| `AI_TIMEOUT_SECONDS` | `20` | Timeout de cada chamada à IA |
-| `AI_MAX_RETRIES` | `2` | Tentativas extras antes do fallback |
-| `AI_REQUESTS_PER_MINUTE` | `20` | Limite global de chamadas externas à IA por minuto |
-| `AI_MAX_CONCURRENT_REQUESTS` | `3` | Máximo de chamadas simultâneas ao provedor |
-| `ROOM_IDLE_TIMEOUT_MINUTES` | `30` | Encerra salas paradas |
-| `PLAYER_RECONNECT_GRACE_SECONDS` | `20` | Tolerância antes de remover quem caiu |
-| `GAME_DECISION_TIMEOUT_SECONDS` | `60` | Janela do líder no fim da partida |
-| `MAX_PLAYERS_PER_ROOM` | `12` | Teto de jogadores por sala |
-| `VITE_API_URL` | `http://localhost:8080` | Endereço da API para o frontend (prefixo `VITE_` = visível no navegador) |
+| `SERVER_PORT` | `8080` | Backend port |
+| `FRONTEND_ORIGIN` | `http://localhost:5173` | Origins allowed by CORS (comma-separated list) |
+| `AI_PROVIDER` | `mock` | `openai`, `anthropic` or `mock` |
+| `AI_API_KEY` | — | Without it, falls back to the local generator |
+| `AI_TIMEOUT_SECONDS` | `20` | Timeout for each AI call |
+| `AI_MAX_RETRIES` | `2` | Extra attempts before the fallback |
+| `AI_REQUESTS_PER_MINUTE` | `20` | Global limit of external AI calls per minute |
+| `AI_MAX_CONCURRENT_REQUESTS` | `3` | Maximum simultaneous calls to the provider |
+| `ROOM_IDLE_TIMEOUT_MINUTES` | `30` | Closes idle rooms |
+| `PLAYER_RECONNECT_GRACE_SECONDS` | `20` | Grace period before removing a dropped player |
+| `GAME_DECISION_TIMEOUT_SECONDS` | `60` | Leader's window at the end of the match |
+| `MAX_PLAYERS_PER_ROOM` | `12` | Player cap per room |
+| `VITE_API_URL` | `http://localhost:8080` | API address for the frontend (`VITE_` prefix = visible in the browser) |
