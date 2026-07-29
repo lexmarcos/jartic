@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { DrawTool, Point, Stroke } from '../services/protocol/events';
-import type { GameCanvasProps, LiveStroke } from './gameCanvas.types';
+import type { CanvasTool, GameCanvasProps, LiveStroke } from './gameCanvas.types';
 
 /** Pontos acumulados antes de mandar um lote pela rede. */
 const CHUNK_SIZE = 20;
@@ -13,7 +13,7 @@ const MIN_DISTANCE = 0.002;
 const CANVAS_HEIGHT_RATIO = (9 / 16) * 0.75 * 1.1;
 
 function isFreehandTool(tool: DrawTool): boolean {
-  return tool === 'pen' || tool === 'eraser';
+  return tool === 'pen' || tool === 'eraser' || tool === 'spray';
 }
 
 function hexToRgb(color: string): [number, number, number] {
@@ -22,6 +22,35 @@ function hexToRgb(color: string): [number, number, number] {
     Number.parseInt(color.slice(3, 5), 16),
     Number.parseInt(color.slice(5, 7), 16),
   ];
+}
+
+function toHexByte(value: number): string {
+  return Math.round(value).toString(16).padStart(2, '0');
+}
+
+/**
+ * A opacidade viaja no canal alfa da própria cor (`#rrggbbaa`): o protocolo já
+ * carrega `color` como string, então nenhum campo novo precisa existir.
+ */
+function withOpacity(color: string, opacity: number): string {
+  const base = color.slice(0, 7);
+  return opacity >= 1 ? base : `${base}${toHexByte(opacity * 255)}`;
+}
+
+/** 1 quando a cor é opaca; entre 0 e 1 quando ela carrega canal alfa. */
+function alphaOf(color: string): number {
+  if (color.length !== 9) return 1;
+  return Number.parseInt(color.slice(7, 9), 16) / 255;
+}
+
+/**
+ * Ruído estável a partir das coordenadas do ponto. O borrifo precisa cair nos
+ * mesmos lugares em todas as telas e sobreviver a um redesenho — `Math.random`
+ * daria um respingo diferente para cada jogador.
+ */
+function noise(x: number, y: number, seed: number): number {
+  const value = Math.sin(x * 12.9898 + y * 78.233 + seed * 43.7585) * 43758.5453;
+  return value - Math.floor(value);
 }
 
 function newStrokeId(): string {
@@ -50,18 +79,30 @@ export function useGameCanvasModel(props: GameCanvasProps) {
   const redoRef = useRef<Stroke[]>([]);
   const flushTimerRef = useRef<number | null>(null);
 
-  const [tool, setTool] = useState<DrawTool>('pen');
+  const [tool, setTool] = useState<CanvasTool>('pen');
   const [color, setColor] = useState('#000000');
   const [width, setWidth] = useState(6);
+  const [opacity, setOpacity] = useState(1);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
 
   const toolRef = useRef(tool);
   const colorRef = useRef(color);
   const widthRef = useRef(width);
+  const opacityRef = useRef(opacity);
+  /** Ferramenta para onde voltar depois de usar o conta-gotas. */
+  const previousToolRef = useRef<DrawTool>('pen');
   toolRef.current = tool;
   colorRef.current = color;
   widthRef.current = width;
+  opacityRef.current = opacity;
+
+  const handleSelectTool = useCallback((next: CanvasTool) => {
+    setTool((current) => {
+      if (current !== 'eyedropper') previousToolRef.current = current;
+      return next;
+    });
+  }, []);
 
   // ------------------------------------------------------------- desenho
 
@@ -70,8 +111,13 @@ export function useGameCanvasModel(props: GameCanvasProps) {
     context.lineCap = 'round';
     context.lineJoin = 'round';
     context.lineWidth = Math.max(1, (stroke.width / 900) * canvasWidth);
-    context.strokeStyle = stroke.color;
-    context.fillStyle = stroke.color;
+    /*
+     * A opacidade entra por `globalAlpha` e não pela cor: assim um traço com
+     * muitas curvas é composto uma única vez e não escurece nas emendas.
+     */
+    context.globalAlpha = alphaOf(stroke.color);
+    context.strokeStyle = stroke.color.slice(0, 7);
+    context.fillStyle = stroke.color.slice(0, 7);
     context.globalCompositeOperation =
       stroke.tool === 'eraser' ? 'destination-out' : 'source-over';
   }, []);
@@ -154,6 +200,27 @@ export function useGameCanvasModel(props: GameCanvasProps) {
     context.putImageData(image, 0, 0);
   }, []);
 
+  /** Borrifo: pontinhos espalhados em volta do ponto, com raio igual à espessura. */
+  const sprayAt = useCallback((context: CanvasRenderingContext2D, point: Point) => {
+    const { width: canvasWidth, height } = sizeRef.current;
+    const centerX = point.x * canvasWidth;
+    const centerY = point.y * height;
+    const radius = Math.max(3, context.lineWidth);
+    const dots = Math.min(44, Math.max(8, Math.round(radius * 1.1)));
+    const dotSize = Math.max(1, radius / 11);
+
+    for (let index = 0; index < dots; index += 1) {
+      const angle = noise(centerX, centerY, index) * Math.PI * 2;
+      const distance = Math.sqrt(noise(centerX, centerY, index + 97)) * radius;
+      context.fillRect(
+        centerX + Math.cos(angle) * distance,
+        centerY + Math.sin(angle) * distance,
+        dotSize,
+        dotSize,
+      );
+    }
+  }, []);
+
   const drawSegment = useCallback(
     (stroke: Stroke, from: Point, to: Point) => {
       const context = contextRef.current;
@@ -161,13 +228,18 @@ export function useGameCanvasModel(props: GameCanvasProps) {
       const { width: canvasWidth, height } = sizeRef.current;
 
       applyStyle(context, stroke);
-      context.beginPath();
-      context.moveTo(from.x * canvasWidth, from.y * height);
-      context.lineTo(to.x * canvasWidth, to.y * height);
-      context.stroke();
+      if (stroke.tool === 'spray') {
+        sprayAt(context, to);
+      } else {
+        context.beginPath();
+        context.moveTo(from.x * canvasWidth, from.y * height);
+        context.lineTo(to.x * canvasWidth, to.y * height);
+        context.stroke();
+      }
       context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1;
     },
-    [applyStyle],
+    [applyStyle, sprayAt],
   );
 
   const drawStroke = useCallback(
@@ -190,7 +262,11 @@ export function useGameCanvasModel(props: GameCanvasProps) {
       const endY = end.y * height;
 
       context.beginPath();
-      if (isFreehandTool(stroke.tool)) {
+      if (stroke.tool === 'spray') {
+        for (const point of stroke.points) {
+          sprayAt(context, point);
+        }
+      } else if (isFreehandTool(stroke.tool)) {
         context.moveTo(startX, startY);
         if (stroke.points.length === 1) {
           // Um toque isolado vira um ponto visível.
@@ -205,38 +281,73 @@ export function useGameCanvasModel(props: GameCanvasProps) {
         context.moveTo(startX, startY);
         context.lineTo(endX, endY);
         context.stroke();
+      } else if (stroke.tool === 'arrow') {
+        const angle = Math.atan2(endY - startY, endX - startX);
+        const head = Math.max(8, context.lineWidth * 3.2);
+        context.moveTo(startX, startY);
+        context.lineTo(endX, endY);
+        context.moveTo(endX, endY);
+        context.lineTo(
+          endX - head * Math.cos(angle - Math.PI / 7),
+          endY - head * Math.sin(angle - Math.PI / 7),
+        );
+        context.moveTo(endX, endY);
+        context.lineTo(
+          endX - head * Math.cos(angle + Math.PI / 7),
+          endY - head * Math.sin(angle + Math.PI / 7),
+        );
+        context.stroke();
       } else {
         const left = Math.min(startX, endX);
         const top = Math.min(startY, endY);
         const shapeWidth = Math.abs(endX - startX);
         const shapeHeight = Math.abs(endY - startY);
+        const centerX = left + shapeWidth / 2;
+        const centerY = top + shapeHeight / 2;
 
         if (stroke.tool === 'rectangle') {
           context.strokeRect(left, top, shapeWidth, shapeHeight);
         } else if (stroke.tool === 'rectangleFilled') {
           context.fillRect(left, top, shapeWidth, shapeHeight);
-        } else if (stroke.tool === 'circle') {
+        } else if (stroke.tool === 'circle' || stroke.tool === 'circleFilled') {
           context.ellipse(
-            left + shapeWidth / 2,
-            top + shapeHeight / 2,
+            centerX,
+            centerY,
             Math.max(0.01, shapeWidth / 2),
             Math.max(0.01, shapeHeight / 2),
             0,
             0,
             Math.PI * 2,
           );
-          context.stroke();
-        } else if (stroke.tool === 'triangle') {
-          context.moveTo(left + shapeWidth / 2, top);
+          if (stroke.tool === 'circleFilled') context.fill();
+          else context.stroke();
+        } else if (stroke.tool === 'triangle' || stroke.tool === 'triangleFilled') {
+          context.moveTo(centerX, top);
           context.lineTo(left + shapeWidth, top + shapeHeight);
           context.lineTo(left, top + shapeHeight);
+          context.closePath();
+          if (stroke.tool === 'triangleFilled') context.fill();
+          else context.stroke();
+        } else if (stroke.tool === 'star') {
+          // Estrela de cinco pontas inscrita na área arrastada.
+          const radiusX = Math.max(0.01, shapeWidth / 2);
+          const radiusY = Math.max(0.01, shapeHeight / 2);
+          for (let index = 0; index < 10; index += 1) {
+            const scale = index % 2 === 0 ? 1 : 0.42;
+            const angle = -Math.PI / 2 + (index * Math.PI) / 5;
+            const pointX = centerX + Math.cos(angle) * radiusX * scale;
+            const pointY = centerY + Math.sin(angle) * radiusY * scale;
+            if (index === 0) context.moveTo(pointX, pointY);
+            else context.lineTo(pointX, pointY);
+          }
           context.closePath();
           context.stroke();
         }
       }
       context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = 1;
     },
-    [applyStyle, floodFill],
+    [applyStyle, floodFill, sprayAt],
   );
 
   const redrawAll = useCallback(() => {
@@ -304,12 +415,14 @@ export function useGameCanvasModel(props: GameCanvasProps) {
           );
           if (existing) {
             if (isFreehandTool(existing.tool)) {
+              const translucent = alphaOf(existing.color) < 1 && existing.tool !== 'spray';
               let previous = existing.points[existing.points.length - 1];
               for (const point of event.points) {
-                if (previous) drawSegment(existing, previous, point);
+                if (previous && !translucent) drawSegment(existing, previous, point);
                 existing.points.push(point);
                 previous = point;
               }
+              if (translucent) redrawAll();
             } else {
               existing.points.push(...event.points);
               redrawAll();
@@ -395,14 +508,41 @@ export function useGameCanvasModel(props: GameCanvasProps) {
     };
   }, []);
 
+  /** Lê a cor do pixel sob o cursor e devolve ao seletor. */
+  const pickColorAt = useCallback((point: Point) => {
+    const canvas = canvasRef.current;
+    const context = contextRef.current;
+    if (!canvas || !context) return;
+
+    const x = Math.min(canvas.width - 1, Math.max(0, Math.floor(point.x * canvas.width)));
+    const y = Math.min(canvas.height - 1, Math.max(0, Math.floor(point.y * canvas.height)));
+    const [red, green, blue, alpha] = context.getImageData(x, y, 1, 1).data;
+    // Área apagada até o fundo conta como branco, que é a cor do quadro.
+    if (alpha === 0) {
+      setColor('#ffffff');
+      return;
+    }
+    setColor(`#${toHexByte(red)}${toHexByte(green)}${toHexByte(blue)}`);
+  }, []);
+
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
       if (!canDraw) return;
 
       const point = toNormalized(event);
+
+      if (toolRef.current === 'eyedropper') {
+        pickColorAt(point);
+        setTool(previousToolRef.current);
+        return;
+      }
+
       const stroke: Stroke = {
         strokeId: newStrokeId(),
-        color: colorRef.current,
+        color:
+          toolRef.current === 'eraser'
+            ? colorRef.current
+            : withOpacity(colorRef.current, opacityRef.current),
         width: widthRef.current,
         tool: toolRef.current,
         points: [point],
@@ -428,7 +568,7 @@ export function useGameCanvasModel(props: GameCanvasProps) {
       };
       drawStroke(stroke);
     },
-    [canDraw, toNormalized, drawStroke, sendStroke],
+    [canDraw, toNormalized, drawStroke, sendStroke, pickColorAt],
   );
 
   const handlePointerMove = useCallback(
@@ -441,9 +581,14 @@ export function useGameCanvasModel(props: GameCanvasProps) {
       if (last && Math.hypot(point.x - last.x, point.y - last.y) < MIN_DISTANCE) return;
 
       if (isFreehandTool(live.stroke.tool)) {
-        drawSegment(live.stroke, last, point);
         live.stroke.points.push(point);
         live.pending.push(point);
+        if (alphaOf(live.stroke.color) < 1 && live.stroke.tool !== 'spray') {
+          // Traço translúcido só fecha bonito redesenhado inteiro de uma vez.
+          redrawAll();
+        } else {
+          drawSegment(live.stroke, last, point);
+        }
         if (live.pending.length >= CHUNK_SIZE) flush();
       } else {
         live.stroke.points[1] = point;
@@ -516,11 +661,13 @@ export function useGameCanvasModel(props: GameCanvasProps) {
     tool,
     color,
     width,
+    opacity,
     canUndo,
     canRedo,
-    setTool,
+    setTool: handleSelectTool,
     setColor,
     setWidth,
+    setOpacity,
     handleUndo,
     handleRedo,
     handleClear,

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 
@@ -82,12 +82,19 @@ export function useCreateRoomModel() {
 
   const handleCancel = useCallback(() => navigate('/'), [navigate]);
 
+  /** O nome da sala vem do apelido; mostrar o resultado evita surpresa na lista. */
+  const roomNamePreview = useMemo(() => {
+    const trimmed = form.nickname.trim();
+    return trimmed ? roomNameFor(trimmed) : null;
+  }, [form.nickname]);
+
   return {
     form,
     errors,
     submitError,
     isSubmitting: mutation.isPending,
     themeSuggestions: THEME_SUGGESTIONS,
+    roomNamePreview,
     handleFieldChange,
     handlePickSuggestion,
     handleSubmit,

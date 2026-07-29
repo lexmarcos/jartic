@@ -63,7 +63,12 @@ pub enum DrawTool {
     Rectangle,
     RectangleFilled,
     Circle,
+    CircleFilled,
     Triangle,
+    TriangleFilled,
+    Arrow,
+    Star,
+    Spray,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

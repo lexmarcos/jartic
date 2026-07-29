@@ -26,6 +26,8 @@ pub struct AiConfig {
     pub base_url: Option<String>,
     pub timeout: Duration,
     pub max_retries: u32,
+    pub requests_per_minute: usize,
+    pub max_concurrent_requests: usize,
 }
 
 impl Config {
@@ -37,6 +39,8 @@ impl Config {
             base_url: optional_env("AI_BASE_URL"),
             timeout: Duration::from_secs(number_env("AI_TIMEOUT_SECONDS", 20)),
             max_retries: number_env("AI_MAX_RETRIES", 2) as u32,
+            requests_per_minute: number_env("AI_REQUESTS_PER_MINUTE", 20) as usize,
+            max_concurrent_requests: number_env("AI_MAX_CONCURRENT_REQUESTS", 3) as usize,
         };
 
         Self {

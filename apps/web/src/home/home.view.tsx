@@ -3,15 +3,73 @@ import './home.css';
 import { SiteHeader } from '../shared/components/siteHeader';
 import type { HomeViewProps } from './home.types';
 
-export function HomeView(props: HomeViewProps) {
-  return (
-    <main className="shell stack">
-      <SiteHeader tagline="Desenhe. Adivinhe. Ria. Temas criados por IA." />
+/**
+ * Vitrine de temas do topo. É só ilustração do "escolha qualquer tema":
+ * fica fora da árvore de acessibilidade porque a tagline e o passo 1 já
+ * dizem a mesma coisa em texto.
+ */
+const THEME_SAMPLES = [
+  'Bosses de Dark Souls 2',
+  'Objetos de cozinha',
+  'Memes de 2012',
+  'Personagens de novela',
+  'Coisas que dão medo',
+  'Bandas de rock',
+  'Tralha da gaveta bagunçada',
+  'Comida de festa junina',
+  'Bichos que ninguém sabe desenhar',
+  'Coisas do escritório',
+];
 
-      <section className="panel home__entry">
+const HOW_IT_WORKS = [
+  {
+    title: 'Escolha o tema',
+    text: 'O líder escolhe um tema qualquer.',
+  },
+  {
+    title: 'Vire palavras',
+    text: 'A IA transforma o tema em uma lista de palavras desenháveis.',
+  },
+  {
+    title: 'Desenhe e chute',
+    text: 'A cada rodada um jogador desenha e o resto tenta adivinhar no chat.',
+  },
+  {
+    title: 'Some pontos',
+    text: 'Quem acerta mais rápido ganha mais pontos. O desenhista pontua por cada acerto.',
+  },
+];
+
+export function HomeView(props: HomeViewProps) {
+  const hasRooms = props.rooms.length > 0;
+
+  return (
+    <main className="shell stack home">
+      <SiteHeader
+        tagline={
+          <>
+            Desenhe. Adivinhe. Ria.{' '}
+            <span className="site-header__tagline-soft">
+              Escolha qualquer tema que você pensar
+            </span>
+          </>
+        }
+      />
+
+      <div className="home__themes" aria-hidden="true">
+        <ul className="home__themes-track">
+          {[...THEME_SAMPLES, ...THEME_SAMPLES].map((theme, index) => (
+            <li className="chip home__theme" key={`${theme}-${index}`}>
+              {theme}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <section className="panel panel--primary home__entry reveal reveal--1">
         <h1 className="panel__title panel__title--orange">Comece a jogar</h1>
 
-        <div className="field home__entry">
+        <div className="field">
           <label className="field__label" htmlFor="home-nickname">
             Seu apelido
           </label>
@@ -19,7 +77,7 @@ export function HomeView(props: HomeViewProps) {
           <div className="home__entry-row">
             <input
               id="home-nickname"
-              className="input"
+              className="input input--lg"
               value={props.nickname}
               maxLength={18}
               autoComplete="nickname"
@@ -28,7 +86,11 @@ export function HomeView(props: HomeViewProps) {
               aria-describedby={props.nicknameError ? 'home-nickname-error' : undefined}
               onChange={(event) => props.onNicknameChange(event.target.value)}
             />
-            <button type="button" className="button" onClick={props.onCreateRoom}>
+            <button
+              type="button"
+              className="button button--lg home__entry-cta"
+              onClick={props.onCreateRoom}
+            >
               Criar uma sala
             </button>
           </div>
@@ -49,9 +111,12 @@ export function HomeView(props: HomeViewProps) {
         ) : null}
       </section>
 
-      <section className="panel">
+      <section className="panel reveal reveal--2">
         <h2 className="panel__title">
-          <span>Salas públicas</span>
+          <span className="home__rooms-heading">
+            Salas públicas
+            {hasRooms ? <span className="badge">{props.rooms.length}</span> : null}
+          </span>
           <button
             type="button"
             className="button button--small button--ghost"
@@ -69,10 +134,14 @@ export function HomeView(props: HomeViewProps) {
           </p>
         ) : null}
 
-        {!props.isLoading && !props.loadError && props.rooms.length === 0 ? (
-          <p className="home__empty">
-            Nenhuma sala aberta agora. <strong>Crie a primeira!</strong>
-          </p>
+        {!props.isLoading && !props.loadError && !hasRooms ? (
+          <div className="home__empty">
+            <p className="home__empty-title">Nenhuma sala aberta agora.</p>
+            <p className="home__empty-text">Abra a sua, escolha um tema e chame a galera.</p>
+            <button type="button" className="button button--small" onClick={props.onCreateRoom}>
+              Criar a primeira
+            </button>
+          </div>
         ) : null}
 
         <ul className="home__rooms">
@@ -107,17 +176,18 @@ export function HomeView(props: HomeViewProps) {
         </ul>
       </section>
 
-      <section className="panel panel--tight home__how">
+      <section className="panel home__how reveal reveal--3">
         <h2 className="panel__title panel__title--green">Como funciona</h2>
         <ol className="home__steps">
-          <li>
-            O líder escolhe um tema qualquer — de bosses de Dark Souls 2 a objetos de cozinha.
-          </li>
-          <li>A IA transforma o tema em uma lista de palavras desenháveis.</li>
-          <li>A cada rodada um jogador desenha e o resto tenta adivinhar no chat.</li>
-          <li>
-            Quem acerta mais rápido ganha mais pontos. O desenhista pontua por cada acerto.
-          </li>
+          {HOW_IT_WORKS.map((step, index) => (
+            <li className="home__step" key={step.title}>
+              <span className="home__step-number" aria-hidden="true">
+                {index + 1}
+              </span>
+              <h3 className="home__step-title">{step.title}</h3>
+              <p className="home__step-text">{step.text}</p>
+            </li>
+          ))}
         </ol>
       </section>
     </main>

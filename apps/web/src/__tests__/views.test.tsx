@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ContinueRoomModal } from '../continueRoomModal';
 import { GameCanvasView } from '../gameCanvas/gameCanvas.view';
-import { DRAW_TOOLS, PALETTE, WIDTHS } from '../gameCanvas/gameCanvas.types';
+import { DRAW_TOOLS, PALETTE } from '../gameCanvas/gameCanvas.types';
 import { GameChat } from '../gameChat';
 import { HomeView } from '../home/home.view';
 import { PlayerList } from '../playerList';
@@ -194,14 +194,15 @@ describe('controles do quadro', () => {
     tool: 'pen' as const,
     color: '#000000',
     width: 6,
+    opacity: 1,
     canUndo: false,
     canRedo: false,
     palette: PALETTE,
-    widths: WIDTHS,
     tools: DRAW_TOOLS,
     onSelectTool: vi.fn(),
     onSelectColor: vi.fn(),
     onSelectWidth: vi.fn(),
+    onSelectOpacity: vi.fn(),
     onUndo: vi.fn(),
     onRedo: vi.fn(),
     onClear: vi.fn(),
@@ -216,7 +217,7 @@ describe('controles do quadro', () => {
     render(<GameCanvasView {...canvasProps} canDraw={false} />);
 
     expect(screen.queryByRole('button', { name: /Lápis/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Limpar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Limpar o quadro' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Sua palavra: Tucano')).not.toBeInTheDocument();
     expect(screen.getByText('Jhow está desenhando')).toBeInTheDocument();
   });
@@ -227,8 +228,15 @@ describe('controles do quadro', () => {
     expect(screen.getByRole('button', { name: /Lápis/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Lata de tinta' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retângulo preenchido' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Limpar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Limpar o quadro' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Desfazer/ })).toBeDisabled();
+    // Ferramentas que o Gartic não tem.
+    expect(screen.getByRole('button', { name: 'Seta' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Estrela' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Spray' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Conta-gotas' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: /Espessura/ })).toHaveValue('6');
+    expect(screen.getByRole('slider', { name: /Opacidade/ })).toHaveValue('100');
     expect(screen.getByLabelText('Sua palavra: Tucano')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dica (-1 pt)' })).toBeDisabled();
   });

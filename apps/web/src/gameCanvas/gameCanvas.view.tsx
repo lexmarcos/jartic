@@ -2,7 +2,15 @@ import './gameCanvas.css';
 
 import { Countdown } from '../shared/components/countdown';
 import { Icon } from '../shared/components/icon';
-import type { GameCanvasViewProps } from './gameCanvas.types';
+import { MAX_WIDTH, MIN_WIDTH, type GameCanvasViewProps } from './gameCanvas.types';
+
+/** Preenchimento da trilha do slider, no mesmo padrão da tela de criar sala. */
+function sliderFill(value: number, min: number, max: number): React.CSSProperties {
+  const fill = ((value - min) / (max - min)) * 100;
+  return { '--slider-fill': `${fill}%` } as React.CSSProperties;
+}
+
+const STAR_POINTS = 'm10 2.6 2.3 4.9 5.2.7-3.8 3.7 1 5.3-4.7-2.6-4.7 2.6 1-5.3-3.8-3.7 5.2-.7Z';
 
 function ToolGlyph({ tool }: { tool: GameCanvasViewProps['tool'] }) {
   if (tool === 'pen') return <Icon name="pencil" />;
@@ -20,12 +28,35 @@ function ToolGlyph({ tool }: { tool: GameCanvasViewProps['tool'] }) {
       </>
     ),
     line: <path d="M3 17 17 3" />,
+    arrow: (
+      <>
+        <path d="M3 17 16 4" />
+        <path d="M9.5 4H16v6.5" />
+      </>
+    ),
     rectangle: <rect x="3" y="4" width="14" height="12" rx="1" />,
     rectangleFilled: (
       <rect className="game-canvas__glyph-fill" x="3" y="4" width="14" height="12" rx="1" />
     ),
     circle: <circle cx="10" cy="10" r="7" />,
+    circleFilled: <circle className="game-canvas__glyph-fill" cx="10" cy="10" r="7" />,
     triangle: <path d="m10 3 8 14H2L10 3Z" />,
+    triangleFilled: <path className="game-canvas__glyph-fill" d="m10 3 8 14H2L10 3Z" />,
+    star: <path d={STAR_POINTS} />,
+    spray: (
+      <>
+        <path d="M7 8h4v9H7z" />
+        <path d="M8 8V4h2v4" />
+        <path d="M14 4h.01M17 6h.01M14 8h.01M17 10h.01M14 12h.01" />
+      </>
+    ),
+    eyedropper: (
+      <>
+        <path d="m4 16 7-7" />
+        <path d="M3 17.2 3.6 15l8.6-8.6 1.9 1.9L5.5 16.9l-2.2.6Z" />
+        <path d="m13 4 3 3" />
+      </>
+    ),
   };
 
   return (
@@ -40,8 +71,6 @@ export function GameCanvasView(props: GameCanvasViewProps) {
     <div className="game-canvas-root">
       {props.canDraw ? (
         <aside className="game-canvas__tools" aria-label="Ferramentas de desenho">
-          <span className="game-canvas__tools-title">Ferramentas</span>
-
           <div className="game-canvas__tool-grid" role="group" aria-label="Ferramenta">
             {props.tools.map((drawingTool) => (
               <button
@@ -60,8 +89,6 @@ export function GameCanvasView(props: GameCanvasViewProps) {
             ))}
           </div>
 
-          <div className="game-canvas__divider" />
-
           <div className="game-canvas__palette" role="group" aria-label="Cor do desenho">
             {props.palette.map((paletteColor) => (
               <button
@@ -78,28 +105,66 @@ export function GameCanvasView(props: GameCanvasViewProps) {
             ))}
           </div>
 
-          <div className="game-canvas__divider" />
-
-          <div className="game-canvas__widths" role="group" aria-label="Espessura do traço">
-            {props.widths.map((widthOption) => (
-              <button
-                key={widthOption.value}
-                type="button"
-                className={`game-canvas__width${
-                  props.width === widthOption.value ? ' game-canvas__width--active' : ''
-                }`}
-                aria-label={`Espessura ${widthOption.value}`}
-                aria-pressed={props.width === widthOption.value}
-                onClick={() => props.onSelectWidth(widthOption.value)}
-              >
-                <span style={{ width: widthOption.dot, height: widthOption.dot }} />
-              </button>
-            ))}
+          <div className="game-canvas__color-row">
+            <span
+              className="game-canvas__color-current"
+              style={{ background: props.color, opacity: props.opacity }}
+              aria-hidden="true"
+            />
+            <label className="game-canvas__color-picker" title="Escolher outra cor">
+              <span className="visually-hidden">Escolher outra cor</span>
+              <input
+                type="color"
+                value={props.color}
+                onChange={(event) => props.onSelectColor(event.target.value)}
+              />
+            </label>
           </div>
 
-          <div className="game-canvas__divider" />
+          <div className="game-canvas__sliders">
+            <div className="game-canvas__slider-row">
+              <label className="game-canvas__slider-label" htmlFor="canvas-width">
+                Espessura
+                {/* O próprio range já anuncia o valor: o número aqui é só visual. */}
+                <output htmlFor="canvas-width" aria-hidden="true">
+                  {props.width}
+                </output>
+              </label>
+              <input
+                id="canvas-width"
+                className="slider slider--compact"
+                type="range"
+                min={MIN_WIDTH}
+                max={MAX_WIDTH}
+                step={1}
+                value={props.width}
+                style={sliderFill(props.width, MIN_WIDTH, MAX_WIDTH)}
+                onChange={(event) => props.onSelectWidth(Number(event.target.value))}
+              />
+            </div>
 
-          <div className="game-canvas__history">
+            <div className="game-canvas__slider-row">
+              <label className="game-canvas__slider-label" htmlFor="canvas-opacity">
+                Opacidade
+                <output htmlFor="canvas-opacity" aria-hidden="true">
+                  {Math.round(props.opacity * 100)}%
+                </output>
+              </label>
+              <input
+                id="canvas-opacity"
+                className="slider slider--compact"
+                type="range"
+                min={10}
+                max={100}
+                step={5}
+                value={Math.round(props.opacity * 100)}
+                style={sliderFill(props.opacity * 100, 10, 100)}
+                onChange={(event) => props.onSelectOpacity(Number(event.target.value) / 100)}
+              />
+            </div>
+          </div>
+
+          <div className="game-canvas__actions">
             <button
               type="button"
               className="game-canvas__action"
@@ -120,11 +185,22 @@ export function GameCanvasView(props: GameCanvasViewProps) {
             >
               ↷
             </button>
+            <button
+              type="button"
+              className="game-canvas__action game-canvas__action--clear"
+              aria-label="Limpar o quadro"
+              title="Limpar o quadro"
+              onClick={props.onClear}
+            >
+              <span className="game-canvas__glyph" aria-hidden="true">
+                <svg viewBox="0 0 20 20">
+                  <path d="M4 6h12" />
+                  <path d="M8 6V4h4v2" />
+                  <path d="M5.5 6 6.5 17h7l1-11" />
+                </svg>
+              </span>
+            </button>
           </div>
-
-          <button type="button" className="game-canvas__clear" onClick={props.onClear}>
-            Limpar
-          </button>
         </aside>
       ) : null}
 

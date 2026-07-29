@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::game::guesses::dedupe_key;
+use crate::game::guesses::{dedupe_key, normalize_word};
 
 pub const MIN_WORD_CHARS: usize = 2;
 pub const MAX_WORD_CHARS: usize = 40;
@@ -74,12 +74,42 @@ fn strip_decorations(raw: &str) -> String {
         .trim_matches(['"', '\'', '“', '”', '‘', '’'])
         .to_string();
 
-    value
+    value = value
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .trim()
-        .to_string()
+        .to_string();
+
+    // Alguns modelos repetem a categoria antes da resposta ("Boss: Smelter
+    // Demon"). O jogador deve receber apenas o termo que será adivinhado.
+    if let Some((label, answer)) = value.split_once(':') {
+        const CATEGORY_LABELS: &[&str] = &[
+            "animal",
+            "answer",
+            "boss",
+            "character",
+            "chefe",
+            "filme",
+            "item",
+            "local",
+            "location",
+            "lugar",
+            "movie",
+            "object",
+            "objeto",
+            "palavra",
+            "personagem",
+            "resposta",
+            "word",
+        ];
+        let label_key = normalize_word(label);
+        if CATEGORY_LABELS.contains(&label_key.as_str()) {
+            value = answer.trim().to_string();
+        }
+    }
+
+    value
 }
 
 fn is_acceptable(word: &str) -> bool {
@@ -91,6 +121,9 @@ fn is_acceptable(word: &str) -> bool {
         return false;
     }
     if word.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    if word.contains([':', ';']) {
         return false;
     }
     // Precisa conter ao menos uma letra; itens só com números são inúteis.
@@ -150,6 +183,21 @@ mod tests {
         assert_eq!(strip_decorations("1. **Aldia**"), "Aldia");
         assert_eq!(strip_decorations("- \"Sir Alonne\""), "Sir Alonne");
         assert_eq!(strip_decorations("  The   Last  Giant "), "The Last Giant");
+        assert_eq!(strip_decorations("Boss:Smelter Demon"), "Smelter Demon");
+        assert_eq!(strip_decorations("Personagem:  Solaire"), "Solaire");
+    }
+
+    #[test]
+    fn rejects_unknown_labels_instead_of_leaking_them_to_the_game() {
+        let result = sanitize_candidates(
+            vec![
+                "Categoria inventada: Smelter Demon".into(),
+                "Smelter Demon".into(),
+            ],
+            &HashSet::new(),
+            2,
+        );
+        assert_eq!(result, vec!["Smelter Demon"]);
     }
 
     #[test]

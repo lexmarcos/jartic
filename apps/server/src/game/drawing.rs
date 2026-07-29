@@ -43,10 +43,13 @@ impl DrawRejection {
     }
 }
 
-/// Aceita apenas cores hexadecimais no formato `#rrggbb`.
+/// Aceita cores hexadecimais `#rrggbb` ou `#rrggbbaa` — o canal alfa carrega a
+/// opacidade escolhida na barra de ferramentas.
 fn is_valid_color(color: &str) -> bool {
     let bytes = color.as_bytes();
-    bytes.len() == 7 && bytes[0] == b'#' && color[1..].chars().all(|c| c.is_ascii_hexdigit())
+    (bytes.len() == 7 || bytes.len() == 9)
+        && bytes[0] == b'#'
+        && color[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Valida um lote de pontos vindo do desenhista e devolve os pontos já

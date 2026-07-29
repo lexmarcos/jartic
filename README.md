@@ -118,7 +118,7 @@ docker compose up --build
 ## Testes e verificações
 
 ```bash
-# Backend — 83 testes (pontuação, escolhas, dicas, máquina de estados, permissões...)
+# Backend — 93 testes (pontuação, escolhas, dicas, máquina de estados, permissões...)
 cd apps/server && cargo test && cargo clippy --all-targets
 
 # Frontend — 56 testes (schemas Zod, reducer, views, mapeamento model → view)
@@ -238,6 +238,8 @@ Veja `.env.example` na raiz. As principais:
 | `AI_API_KEY` | — | Sem ela, cai no gerador local |
 | `AI_TIMEOUT_SECONDS` | `20` | Timeout de cada chamada à IA |
 | `AI_MAX_RETRIES` | `2` | Tentativas extras antes do fallback |
+| `AI_REQUESTS_PER_MINUTE` | `20` | Limite global de chamadas externas à IA por minuto |
+| `AI_MAX_CONCURRENT_REQUESTS` | `3` | Máximo de chamadas simultâneas ao provedor |
 | `ROOM_IDLE_TIMEOUT_MINUTES` | `30` | Encerra salas paradas |
 | `PLAYER_RECONNECT_GRACE_SECONDS` | `20` | Tolerância antes de remover quem caiu |
 | `GAME_DECISION_TIMEOUT_SECONDS` | `60` | Janela do líder no fim da partida |

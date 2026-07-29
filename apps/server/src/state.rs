@@ -21,10 +21,12 @@ impl AppState {
 
         tracing::info!(provider = generator.name(), "provedor de palavras ativo");
 
-        let words = Arc::new(WordService::new(
+        let words = Arc::new(WordService::with_limits(
             generator,
             config.ai.timeout,
             config.ai.max_retries,
+            config.ai.requests_per_minute,
+            config.ai.max_concurrent_requests,
         ));
 
         Self {

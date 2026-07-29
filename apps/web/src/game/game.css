@@ -27,13 +27,25 @@
   min-width: 0;
 }
 
+/* 124px é a largura mínima em que "Opacidade 100%" cabe na caixa dos sliders. */
 .game__main--drawing {
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 124px minmax(0, 1fr);
   column-gap: 10px;
 }
 
 .game__main--drawing > .game-chat {
   grid-column: 2;
+}
+
+/*
+ * A coluna de ferramentas corre ao lado do quadro E do chat, como no Gartic.
+ * Sem isso o chat só começaria depois da barra, abrindo um vão sob o quadro.
+ *
+ * Combinador descendente, não filho: `.game-canvas-root` usa `display:
+ * contents`, então no DOM a barra continua sendo neta de `.game__main`.
+ */
+.game__main--drawing .game-canvas__tools {
+  grid-row: span 2;
 }
 
 .game__theme {
@@ -103,5 +115,10 @@
 
   .game__main--drawing > .game-chat {
     grid-column: 1;
+  }
+
+  /* Em coluna única a barra volta a ser uma linha própria, acima do quadro. */
+  .game__main--drawing .game-canvas__tools {
+    grid-row: auto;
   }
 }

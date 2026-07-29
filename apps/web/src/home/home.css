@@ -1,7 +1,78 @@
+/* -------------------------------------------------------------- cabeçalho */
+
+.home .site-header__logo {
+  width: min(396px, 68.4vw);
+}
+
+/* ------------------------------------------------- vitrine de temas (topo) */
+
+/*
+ * Assinatura da home: uma esteira de temas que passa devagar, mostrando na
+ * prática o "escolha qualquer tema" antes de o jogador ler qualquer regra.
+ */
+.home__themes {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 0 12px;
+  --home-themes-fade: linear-gradient(
+    90deg,
+    transparent 0%,
+    #000 13%,
+    #000 87%,
+    transparent 100%
+  );
+  -webkit-mask-image: var(--home-themes-fade);
+  mask-image: var(--home-themes-fade);
+}
+
+.home__themes-track {
+  display: flex;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  animation: home-themes-drift 48s linear infinite;
+}
+
+/* A aparência base vem de .chip — as mesmas fichas da tela de criar sala. */
+.home__theme {
+  /* margin no lugar de gap: o passo do loop precisa bater com 50% da trilha. */
+  margin-right: 10px;
+  white-space: nowrap;
+}
+
+.home__theme:nth-child(3n) {
+  background: var(--color-panel-alt);
+  transform: rotate(-1.5deg);
+}
+
+.home__theme:nth-child(3n + 2) {
+  transform: rotate(1.2deg);
+}
+
+@keyframes home-themes-drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home__themes-track {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------- entrada no jogo */
+
+.home__entry {
+  padding-bottom: 15px;
+}
+
 .home__entry-row {
   display: flex;
   gap: 10px;
   align-items: stretch;
+  margin-top: 2px;
 }
 
 .home__entry-row .input {
@@ -9,12 +80,25 @@
   min-width: 0;
 }
 
-.home__entry-row .button {
+.home__entry-cta {
   white-space: nowrap;
+}
+
+.home__entry .field__hint,
+.home__entry .field__error {
+  margin: 4px 0 0;
 }
 
 .home__entry .notice {
   margin: 12px 0 0;
+}
+
+/* ------------------------------------------------------------ salas abertas */
+
+.home__rooms-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .home__rooms {
@@ -63,22 +147,105 @@
 }
 
 .home__empty {
-  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 14px;
   text-align: center;
   background: var(--color-panel-alt);
   border: 3px dashed var(--color-ink);
   border-radius: var(--radius-sm);
 }
 
-.home__steps {
+.home__empty-title {
   margin: 0;
-  padding-left: 22px;
+  font-family: var(--font-display);
+  font-weight: bold;
+  font-size: 1.05rem;
+}
+
+.home__empty-text {
+  margin: 0 0 6px;
+  font-size: 0.86rem;
+  color: var(--color-muted);
+}
+
+/* ------------------------------------------------------------ como funciona */
+
+/* Os marcadores redondos avançam 12px para cima do card. */
+.home__how .panel__title {
+  margin-bottom: 22px;
+}
+
+.home__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px 10px;
+}
+
+.home__step {
+  position: relative;
+  padding: 26px 12px 12px;
+  background: var(--color-panel-alt);
+  border: 3px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-window-sm);
+}
+
+.home__step-number {
+  position: absolute;
+  top: -12px;
+  left: 10px;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  font-family: var(--font-display);
+  font-weight: bold;
+  font-size: 1rem;
+  color: #fff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
+  background: linear-gradient(180deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
+  border: 3px solid var(--color-ink);
+  border-radius: 999px;
+  box-shadow: var(--shadow-inset-glow);
+}
+
+.home__step-title {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  color: var(--color-ink);
+}
+
+.home__step-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--color-muted);
+}
+
+/* -------------------------------------------------------------- responsivo */
+
+@media (max-width: 860px) {
+  .home__steps {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 @media (max-width: 620px) {
+  /* Especificidade extra para vencer .chip, que tem o mesmo peso. */
+  .home__themes .home__theme {
+    padding: 5px 11px;
+    font-size: 0.8rem;
+    border-width: 2px;
+  }
+
   .home__entry-row {
     flex-direction: column;
   }
@@ -86,5 +253,9 @@
   .home__room {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .home__steps {
+    grid-template-columns: 1fr;
   }
 }

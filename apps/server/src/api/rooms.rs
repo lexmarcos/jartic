@@ -6,7 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{ApiError, ApiResult},
-    rooms::manager::{room_list_item, CreateRoomInput, RoomListItem},
+    rooms::{
+        apply_effects,
+        manager::{room_list_item, CreateRoomInput, RoomListItem},
+        state_machine,
+    },
     state::AppState,
 };
 
@@ -83,6 +87,16 @@ pub async fn create_room(
         language: payload.language,
     })?;
 
+    if let Some(shared) = state.rooms.get(&room_id) {
+        let effect = {
+            let mut room = shared.lock();
+            state_machine::prefetch_words(&mut room)
+        };
+        if let Some(effect) = effect {
+            apply_effects(&state, &room_id, vec![effect]);
+        }
+    }
+
     Ok(Json(SessionResponse {
         room_id,
         player_id: outcome.player_id,
@@ -118,4 +132,40 @@ pub async fn join_room(
         session_token: outcome.session_token,
         nickname: outcome.nickname,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::Config, game::round::INITIAL_WORD_STOCK};
+
+    #[tokio::test]
+    async fn creating_a_room_starts_word_prefetch_immediately() {
+        let state = AppState::new(Config::from_env());
+        let Json(session) = create_room(
+            State(state.clone()),
+            Json(CreateRoomRequest {
+                nickname: "Líder".into(),
+                room_name: "Sala".into(),
+                theme: "Bosses de Dark Souls 2".into(),
+                max_players: 8,
+                score_target: 120,
+                round_duration_seconds: 90,
+                is_public: true,
+                allow_join_in_progress: false,
+                language: "pt-BR".into(),
+            }),
+        )
+        .await
+        .expect("sala criada");
+
+        let shared = state.rooms.get(&session.room_id).expect("sala existe");
+        let room = shared.lock();
+        assert_eq!(room.status, crate::models::room::RoomStatus::Waiting);
+        assert_eq!(room.generation_id, 1);
+        assert!(
+            room.word_generation_pending || room.word_queue.len() == INITIAL_WORD_STOCK,
+            "o prefetch deve estar em andamento ou já concluído"
+        );
+    }
 }

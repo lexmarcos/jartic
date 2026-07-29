@@ -41,6 +41,10 @@
   --radius: 10px;
   --radius-sm: 6px;
 
+  /* Curvas fortes: as nativas do CSS são fracas demais para esta UI. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
   --font-display: 'Trebuchet MS', 'Segoe UI', 'Verdana', 'DejaVu Sans', sans-serif;
   --font-body: 'Verdana', 'Trebuchet MS', 'DejaVu Sans', sans-serif;
   --font-mono: 'Courier New', 'DejaVu Sans Mono', monospace;

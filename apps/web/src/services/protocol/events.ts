@@ -28,7 +28,12 @@ export const drawToolSchema = z.enum([
   'rectangle',
   'rectangleFilled',
   'circle',
+  'circleFilled',
   'triangle',
+  'triangleFilled',
+  'arrow',
+  'star',
+  'spray',
 ]);
 export type DrawTool = z.infer<typeof drawToolSchema>;
 

@@ -6,6 +6,7 @@ export type CreateRoomViewProps = {
   submitError: string | null;
   isSubmitting: boolean;
   themeSuggestions: string[];
+  roomNamePreview: string | null;
   onFieldChange: <K extends keyof CreateRoomFormInput>(
     field: K,
     value: CreateRoomFormInput[K],

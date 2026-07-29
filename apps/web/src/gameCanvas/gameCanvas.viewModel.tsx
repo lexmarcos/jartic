@@ -1,6 +1,6 @@
 import { useGameCanvasModel } from './gameCanvas.model';
 import { GameCanvasView } from './gameCanvas.view';
-import { DRAW_TOOLS, PALETTE, WIDTHS, type GameCanvasProps } from './gameCanvas.types';
+import { DRAW_TOOLS, PALETTE, type GameCanvasProps } from './gameCanvas.types';
 
 export function GameCanvasViewModel(props: GameCanvasProps) {
   const model = useGameCanvasModel(props);
@@ -26,14 +26,15 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       tool={model.tool}
       color={model.color}
       width={model.width}
+      opacity={model.opacity}
       canUndo={model.canUndo}
       canRedo={model.canRedo}
       palette={PALETTE}
-      widths={WIDTHS}
       tools={DRAW_TOOLS}
       onSelectTool={model.setTool}
       onSelectColor={model.setColor}
       onSelectWidth={model.setWidth}
+      onSelectOpacity={model.setOpacity}
       onUndo={model.handleUndo}
       onRedo={model.handleRedo}
       onClear={model.handleClear}

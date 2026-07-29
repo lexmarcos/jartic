@@ -83,8 +83,38 @@ fn broadcast_players(room: &Room) {
 // Início da partida e geração de palavras
 // ---------------------------------------------------------------------------
 
+/// Começa a preparar o estoque enquanto a sala ainda está no lobby. O status
+/// continua `Waiting`: só mostramos a tela de preparação se o líder iniciar
+/// antes de a resposta chegar.
+pub fn prefetch_words(room: &mut Room) -> Option<SideEffect> {
+    if !matches!(room.status, RoomStatus::Waiting | RoomStatus::GameResults)
+        || room.word_generation_pending
+        || room.word_queue.len() >= INITIAL_WORD_STOCK
+    {
+        return None;
+    }
+
+    let amount = INITIAL_WORD_STOCK.saturating_sub(room.word_queue.len());
+    let mut previously_used = room.used_words.clone();
+    previously_used.extend(room.word_queue.iter().cloned());
+
+    room.generation_id += 1;
+    room.word_generation_pending = true;
+    room.generation_retry_at = None;
+    room.generation_error = None;
+
+    Some(SideEffect::GenerateWords {
+        generation_id: room.generation_id,
+        theme: room.theme.clone(),
+        amount,
+        language: room.settings.language.clone(),
+        previously_used,
+    })
+}
+
 /// Prepara a partida e pede palavras à IA. Devolve `None` quando a sala não
-/// está em um estado que permite iniciar.
+/// precisa disparar uma nova geração (inclusive quando o prefetch já está em
+/// andamento ou o estoque já ficou pronto).
 pub fn start_game(room: &mut Room) -> Option<SideEffect> {
     if !matches!(room.status, RoomStatus::Waiting | RoomStatus::GameResults) {
         return None;
@@ -95,6 +125,17 @@ pub fn start_game(room: &mut Room) -> Option<SideEffect> {
             "São necessários pelo menos 2 jogadores conectados.",
         ));
         return None;
+    }
+
+    // Uma reposição da partida anterior não pode abastecer a próxima,
+    // sobretudo quando o líder escolheu um tema novo.
+    if room.status == RoomStatus::GameResults {
+        room.word_queue.clear();
+        if room.word_generation_pending {
+            room.generation_id += 1;
+            room.word_generation_pending = false;
+        }
+        room.generation_retry_at = None;
     }
 
     for player in room.players.iter_mut() {
@@ -112,17 +153,9 @@ pub fn start_game(room: &mut Room) -> Option<SideEffect> {
     room.turn_cursor = 0;
     room.round_number = 0;
     room.winner_id = None;
-    room.word_queue.clear();
     room.generation_error = None;
-    room.status = RoomStatus::GeneratingWords;
     room.phase_ends_at = None;
-    room.generation_id += 1;
-    room.word_generation_pending = true;
-    room.generation_retry_at = None;
     room.touch();
-
-    broadcast_state(room);
-    system_message(room, "Preparando os próximos desenhos...");
 
     tracing::info!(
         room_id = %room.id,
@@ -130,13 +163,29 @@ pub fn start_game(room: &mut Room) -> Option<SideEffect> {
         "partida iniciada"
     );
 
-    Some(SideEffect::GenerateWords {
-        generation_id: room.generation_id,
-        theme: room.theme.clone(),
-        amount: INITIAL_WORD_STOCK,
-        language: room.settings.language.clone(),
-        previously_used: room.used_words.clone(),
-    })
+    if room.word_queue.len() >= 2 {
+        room.status = RoomStatus::Playing;
+        room.broadcast(ServerEvent::GameStarted {
+            score_target: room.settings.score_target,
+            server_time: now_ms(),
+        });
+        begin_round(room);
+        return None;
+    }
+
+    let effect = if room.word_generation_pending {
+        None
+    } else {
+        prefetch_words(room)
+    };
+
+    room.status = RoomStatus::GeneratingWords;
+    broadcast_state(room);
+    system_message(room, "Preparando os próximos desenhos...");
+
+    // O prefetch iniciado na criação continua valendo. Sua resposta observará
+    // `GeneratingWords` e abrirá a primeira rodada automaticamente.
+    effect
 }
 
 /// Recebe as palavras geradas. Resultados com `generation_id` antigo são
@@ -162,10 +211,16 @@ pub fn apply_generated_words(
             room.word_queue.push_back(word);
         }
     }
-    room.generation_error = None;
+    room.generation_error = warning.clone();
     room.touch();
 
     if let Some(text) = warning {
+        if matches!(
+            room.status,
+            RoomStatus::Waiting | RoomStatus::GeneratingWords
+        ) {
+            room.broadcast(ServerEvent::error("word_generation_fallback", &text));
+        }
         system_message(room, text);
     }
 
@@ -1126,6 +1181,57 @@ mod tests {
     }
 
     #[test]
+    fn prefetch_keeps_the_room_waiting_while_words_are_generated() {
+        let mut room = room_with(2);
+
+        let effect = prefetch_words(&mut room).expect("prefetch iniciado");
+        assert_eq!(room.status, RoomStatus::Waiting);
+        assert!(room.word_generation_pending);
+        let SideEffect::GenerateWords {
+            amount,
+            generation_id,
+            ..
+        } = effect
+        else {
+            panic!("esperava pedido de palavras");
+        };
+        assert_eq!(amount, INITIAL_WORD_STOCK);
+
+        apply_generated_words(&mut room, generation_id, words(INITIAL_WORD_STOCK), None);
+        assert_eq!(room.status, RoomStatus::Waiting);
+        assert_eq!(room.word_queue.len(), INITIAL_WORD_STOCK);
+    }
+
+    #[test]
+    fn start_waits_for_an_in_flight_prefetch_without_requesting_twice() {
+        let mut room = room_with(2);
+        let effect = prefetch_words(&mut room).expect("prefetch iniciado");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava pedido de palavras");
+        };
+
+        assert!(start_game(&mut room).is_none());
+        assert_eq!(room.status, RoomStatus::GeneratingWords);
+        assert_eq!(room.generation_id, generation_id);
+
+        apply_generated_words(&mut room, generation_id, words(INITIAL_WORD_STOCK), None);
+        assert_eq!(room.status, RoomStatus::Playing);
+        assert_eq!(room.round_number, 1);
+    }
+
+    #[test]
+    fn start_uses_prefetched_words_immediately() {
+        let mut room = room_with(2);
+        room.word_queue = words(INITIAL_WORD_STOCK).into();
+
+        assert!(start_game(&mut room).is_none());
+        assert_eq!(room.status, RoomStatus::Playing);
+        assert_eq!(room.round_number, 1);
+        assert_eq!(room.word_queue.len(), INITIAL_WORD_STOCK - 2);
+        assert!(!room.word_generation_pending);
+    }
+
+    #[test]
     fn game_moves_from_waiting_to_playing_through_word_generation() {
         let mut room = room_with(2);
 
@@ -1339,6 +1445,26 @@ mod tests {
         assert_eq!(theme, "Filmes de terror");
         assert!(previously_used.is_empty());
         assert!(room.used_words_normalized.is_empty());
+    }
+
+    #[test]
+    fn continuing_invalidates_a_refill_from_the_previous_game() {
+        let mut room = room_with(2);
+        room.status = RoomStatus::GameResults;
+        room.word_generation_pending = true;
+        room.generation_id = 7;
+        room.word_queue.push_back("Palavra antiga".into());
+
+        let effect = continue_game(&mut room, ContinueMode::NewTheme, Some("Tema novo".into()))
+            .expect("continuação aceita");
+        let SideEffect::GenerateWords { generation_id, .. } = effect else {
+            panic!("esperava nova geração");
+        };
+
+        assert!(generation_id > 7);
+        apply_generated_words(&mut room, 7, words(INITIAL_WORD_STOCK), None);
+        assert_eq!(room.status, RoomStatus::GeneratingWords);
+        assert!(room.word_queue.is_empty());
     }
 
     #[test]

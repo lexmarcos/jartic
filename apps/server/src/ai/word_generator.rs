@@ -1,9 +1,15 @@
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use async_trait::async_trait;
+use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 use serde::Deserialize;
 use serde_json::json;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::{
     ai::{
@@ -40,14 +46,50 @@ fn parse_words(raw: &str) -> Result<Vec<String>, WordGenerationError> {
 
 fn map_status(status: reqwest::StatusCode, body: &str) -> WordGenerationError {
     match status.as_u16() {
-        401 | 403 => WordGenerationError::Unauthorized,
-        429 => WordGenerationError::RateLimited,
-        _ => WordGenerationError::Provider(format!(
-            "status {} — {}",
-            status,
-            body.chars().take(200).collect::<String>()
-        )),
+        401 | 403 => return WordGenerationError::Unauthorized,
+        429 => return WordGenerationError::RateLimited,
+        _ => {}
     }
+
+    let normalized = body.to_lowercase();
+    if normalized.contains("content_filter")
+        || normalized.contains("content policy")
+        || normalized.contains("safety policy")
+        || normalized.contains("refusal")
+        || normalized.contains("refused")
+    {
+        return WordGenerationError::Refused;
+    }
+
+    WordGenerationError::Provider(format!(
+        "status {} — {}",
+        status,
+        body.chars().take(200).collect::<String>()
+    ))
+}
+
+fn looks_like_refusal(content: &str) -> bool {
+    let normalized = content.trim().to_lowercase().replace(['’', '‘'], "'");
+    [
+        "não posso ajudar",
+        "não posso atender",
+        "não posso cumprir",
+        "não posso fornecer",
+        "não posso gerar",
+        "não consigo ajudar",
+        "não consigo fornecer",
+        "i can't assist",
+        "i can't comply",
+        "i cannot assist",
+        "i cannot comply",
+        "i can't provide",
+        "i cannot provide",
+        "i can't generate",
+        "i cannot generate",
+        "unable to comply",
+    ]
+    .iter()
+    .any(|marker| normalized.contains(marker))
 }
 
 // ---------------------------------------------------------------------------
@@ -127,9 +169,20 @@ impl WordGenerator for OpenAiWordGenerator {
         let parsed: serde_json::Value = serde_json::from_str(&text)
             .map_err(|error| WordGenerationError::InvalidResponse(error.to_string()))?;
 
-        let content = parsed["choices"][0]["message"]["content"]
+        let choice = &parsed["choices"][0];
+        if choice["finish_reason"].as_str() == Some("content_filter")
+            || choice["message"]["refusal"].as_str().is_some()
+        {
+            return Err(WordGenerationError::Refused);
+        }
+
+        let content = choice["message"]["content"]
             .as_str()
             .ok_or_else(|| WordGenerationError::InvalidResponse("conteúdo ausente".into()))?;
+
+        if looks_like_refusal(content) {
+            return Err(WordGenerationError::Refused);
+        }
 
         parse_words(content)
     }
@@ -213,7 +266,7 @@ impl WordGenerator for AnthropicWordGenerator {
             .map_err(|error| WordGenerationError::InvalidResponse(error.to_string()))?;
 
         if parsed["stop_reason"].as_str() == Some("refusal") {
-            return Err(WordGenerationError::Provider("recusa do provedor".into()));
+            return Err(WordGenerationError::Refused);
         }
 
         let content = parsed["content"]
@@ -225,6 +278,10 @@ impl WordGenerator for AnthropicWordGenerator {
                     .and_then(|block| block["text"].as_str())
             })
             .ok_or_else(|| WordGenerationError::InvalidResponse("conteúdo ausente".into()))?;
+
+        if looks_like_refusal(content) {
+            return Err(WordGenerationError::Refused);
+        }
 
         parse_words(content)
     }
@@ -289,6 +346,9 @@ pub struct WordService {
     generator: Arc<dyn WordGenerator>,
     timeout: Duration,
     max_retries: u32,
+    requests_per_minute: usize,
+    request_times: Mutex<VecDeque<Instant>>,
+    concurrent_requests: Arc<Semaphore>,
 }
 
 pub struct GeneratedWords {
@@ -298,16 +358,55 @@ pub struct GeneratedWords {
 }
 
 impl WordService {
+    #[cfg(test)]
     pub fn new(generator: Arc<dyn WordGenerator>, timeout: Duration, max_retries: u32) -> Self {
+        Self::with_limits(generator, timeout, max_retries, 20, 3)
+    }
+
+    pub fn with_limits(
+        generator: Arc<dyn WordGenerator>,
+        timeout: Duration,
+        max_retries: u32,
+        requests_per_minute: usize,
+        max_concurrent_requests: usize,
+    ) -> Self {
         Self {
             generator,
             timeout,
             max_retries,
+            requests_per_minute: requests_per_minute.max(1),
+            request_times: Mutex::new(VecDeque::new()),
+            concurrent_requests: Arc::new(Semaphore::new(max_concurrent_requests.max(1))),
         }
     }
 
     pub fn provider_name(&self) -> &'static str {
         self.generator.name()
+    }
+
+    /// Reserva orçamento global antes de uma chamada externa. O limite inclui
+    /// retries, pois cada tentativa também consome cota do provedor.
+    fn reserve_provider_request(&self) -> Result<OwnedSemaphorePermit, WordGenerationError> {
+        let permit = self
+            .concurrent_requests
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| WordGenerationError::RateLimited)?;
+
+        let now = Instant::now();
+        let mut requests = self.request_times.lock();
+        while requests
+            .front()
+            .is_some_and(|started| now.duration_since(*started) >= Duration::from_secs(60))
+        {
+            requests.pop_front();
+        }
+        if requests.len() >= self.requests_per_minute {
+            return Err(WordGenerationError::RateLimited);
+        }
+        requests.push_back(now);
+
+        Ok(permit)
     }
 
     /// Pede palavras ao provedor, valida a resposta e recorre à lista local
@@ -323,6 +422,18 @@ impl WordService {
         let mut last_error: Option<WordGenerationError> = None;
 
         for attempt in 0..=self.max_retries {
+            let permit = match self.reserve_provider_request() {
+                Ok(permit) => permit,
+                Err(error) => {
+                    tracing::warn!(
+                        provider = self.generator.name(),
+                        "limite local de chamadas à IA atingido"
+                    );
+                    last_error = Some(error);
+                    break;
+                }
+            };
+
             let request = GenerateWordsRequest {
                 theme: theme.to_string(),
                 amount: amount + 3,
@@ -332,6 +443,7 @@ impl WordService {
 
             let outcome =
                 tokio::time::timeout(self.timeout, self.generator.generate_words(request)).await;
+            drop(permit);
 
             match outcome {
                 Err(_) => {
@@ -372,15 +484,22 @@ impl WordService {
             }
         }
 
+        let fallback_warning = match last_error.as_ref() {
+            Some(WordGenerationError::Refused) => {
+                "É qualquer assunto, mas esse aí é demais também. Vamos de palavras aleatórias desta vez."
+            }
+            Some(WordGenerationError::RateLimited) => {
+                "A IA está recebendo pedidos demais. Vamos de palavras aleatórias desta vez."
+            }
+            _ => "A IA não respondeu a tempo. Jogando com uma lista genérica desta vez.",
+        };
+
         let fallback = fallback_words(used_keys, amount);
         if fallback.len() >= amount {
             tracing::warn!("usando lista de palavras de reserva");
             return Ok(GeneratedWords {
                 words: fallback,
-                warning: Some(
-                    "A IA não respondeu a tempo. Jogando com uma lista genérica desta vez."
-                        .to_string(),
-                ),
+                warning: Some(fallback_warning.to_string()),
             });
         }
 
@@ -425,6 +544,16 @@ mod tests {
     fn rejects_payload_without_words() {
         assert!(parse_words("{\"words\":[]}").is_err());
         assert!(parse_words("desculpe").is_err());
+    }
+
+    #[test]
+    fn detects_plain_text_refusals() {
+        assert!(looks_like_refusal(
+            "Desculpe, não posso gerar esse conteúdo."
+        ));
+        assert!(looks_like_refusal("I cannot assist with that request."));
+        assert!(looks_like_refusal("I’m sorry, but I can’t comply."));
+        assert!(!looks_like_refusal("{\"words\":[\"Smelter Demon\"]}"));
     }
 
     #[tokio::test]
@@ -475,5 +604,86 @@ mod tests {
 
         assert_eq!(generated.words.len(), 5);
         assert!(generated.warning.is_some());
+    }
+
+    #[tokio::test]
+    async fn local_rate_limit_prevents_extra_provider_calls() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingGenerator(Arc<AtomicUsize>);
+
+        #[async_trait]
+        impl WordGenerator for CountingGenerator {
+            fn name(&self) -> &'static str {
+                "counting"
+            }
+
+            async fn generate_words(
+                &self,
+                _request: GenerateWordsRequest,
+            ) -> Result<Vec<String>, WordGenerationError> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(FALLBACK_WORDS
+                    .iter()
+                    .take(8)
+                    .map(|word| word.to_string())
+                    .collect())
+            }
+        }
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let service = WordService::with_limits(
+            Arc::new(CountingGenerator(calls.clone())),
+            Duration::from_secs(1),
+            0,
+            1,
+            1,
+        );
+
+        service
+            .generate("Tema", 2, "pt-BR", &[], &HashSet::new())
+            .await
+            .expect("primeira geração");
+        let second = service
+            .generate("Outro tema", 2, "pt-BR", &[], &HashSet::new())
+            .await
+            .expect("fallback local");
+
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(second
+            .warning
+            .as_deref()
+            .is_some_and(|message| message.contains("pedidos demais")));
+    }
+
+    #[tokio::test]
+    async fn refusal_uses_the_comic_fallback_message_without_retrying() {
+        struct RefusingGenerator;
+
+        #[async_trait]
+        impl WordGenerator for RefusingGenerator {
+            fn name(&self) -> &'static str {
+                "refusing"
+            }
+
+            async fn generate_words(
+                &self,
+                _request: GenerateWordsRequest,
+            ) -> Result<Vec<String>, WordGenerationError> {
+                Err(WordGenerationError::Refused)
+            }
+        }
+
+        let service = WordService::new(Arc::new(RefusingGenerator), Duration::from_secs(1), 2);
+        let generated = service
+            .generate("Tema recusado", 4, "pt-BR", &[], &HashSet::new())
+            .await
+            .expect("fallback local");
+
+        assert_eq!(generated.words.len(), 4);
+        assert!(generated
+            .warning
+            .as_deref()
+            .is_some_and(|message| message.contains("esse aí é demais")));
     }
 }
