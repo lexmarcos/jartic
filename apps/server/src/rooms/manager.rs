@@ -200,6 +200,7 @@ impl RoomManager {
             generation_retry_at: None,
             generation_error: None,
             chat: VecDeque::new(),
+            reserved_seats: Vec::new(),
         };
 
         self.rooms.insert(code.clone(), Arc::new(Mutex::new(room)));

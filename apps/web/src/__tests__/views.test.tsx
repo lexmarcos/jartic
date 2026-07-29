@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ConnectionBanner } from '../shared/components/connectionBanner';
 import { ContinueRoomModal } from '../continueRoomModal';
 import { GameCanvasView } from '../gameCanvas/gameCanvas.view';
 import { DRAW_TOOLS, PALETTE } from '../gameCanvas/gameCanvas.types';
@@ -313,6 +314,27 @@ describe('controles do quadro', () => {
     );
 
     expect(screen.getByRole('status')).toHaveTextContent('A resposta era:robô');
+  });
+});
+
+describe('ConnectionBanner', () => {
+  it('tranquiliza sobre os pontos enquanto tenta voltar', () => {
+    render(<ConnectionBanner status="reconnecting" />);
+    expect(screen.getByText(/seus pontos estão guardados/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument();
+  });
+
+  it('oferece nova tentativa quando desiste sozinho', async () => {
+    const onRetry = vi.fn();
+    render(<ConnectionBanner status="failed" onRetry={onRetry} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('não mostra nada com a conexão aberta', () => {
+    const { container } = render(<ConnectionBanner status="open" />);
+    expect(container).toBeEmptyDOMElement();
   });
 });
 

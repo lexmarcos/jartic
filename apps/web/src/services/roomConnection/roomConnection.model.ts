@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { socketUrl } from '../http/client';
 import { parseServerEvent, type ClientEvent } from '../protocol/events';
@@ -6,7 +6,21 @@ import type { StoredSession } from '../session';
 import { initialRoomState, roomReducer } from './roomConnection.reducer';
 import type { DrawingListener, RoomConnection } from './roomConnection.types';
 
-const BACKOFF_MS = [800, 1600, 3200, 5000, 8000];
+/**
+ * Escada de espera entre tentativas.
+ *
+ * O teto é baixo de propósito: o servidor guarda a vaga por
+ * `PLAYER_RECONNECT_GRACE_SECONDS` antes de tirar o jogador da sala, e uma
+ * espera longa demais desperdiçaria essa janela justamente quando ela vale
+ * mais. Cabem sete tentativas nos primeiros 20 segundos.
+ */
+const BACKOFF_MS = [500, 1000, 2000, 3000, 4000];
+
+/**
+ * Depois disso paramos de insistir sozinhos e passamos a decisão ao jogador.
+ * Uma aba esquecida não deve martelar o servidor para sempre.
+ */
+const MAX_ATTEMPTS = 10;
 
 /**
  * Dono da conexão WebSocket da sala.
@@ -44,6 +58,11 @@ export function useRoomConnectionModel(
 
   const dismissError = useCallback(() => dispatch({ type: 'dismiss-error' }), []);
   const dismissNotice = useCallback(() => dispatch({ type: 'dismiss-notice' }), []);
+
+  // Recriar o efeito é o próprio recomeço: derruba o socket antigo, zera o
+  // contador de tentativas e conecta de novo.
+  const [retryNonce, setRetryNonce] = useState(0);
+  const retry = useCallback(() => setRetryNonce((value) => value + 1), []);
 
   const token = session?.sessionToken ?? null;
 
@@ -112,6 +131,14 @@ export function useRoomConnectionModel(
           return;
         }
 
+        // Um upgrade recusado (sessão inválida, sala encerrada) chega aqui
+        // igual a uma queda de rede: o navegador não expõe o status HTTP. Por
+        // isso o critério de desistência é a quantidade de tentativas.
+        if (attemptRef.current >= MAX_ATTEMPTS) {
+          dispatch({ type: 'connection', status: 'failed' });
+          return;
+        }
+
         const delay = BACKOFF_MS[Math.min(attemptRef.current, BACKOFF_MS.length - 1)];
         attemptRef.current += 1;
         dispatch({ type: 'connection', status: 'reconnecting' });
@@ -136,10 +163,10 @@ export function useRoomConnectionModel(
         socket.close();
       }
     };
-  }, [roomId, token]);
+  }, [roomId, token, retryNonce]);
 
   return useMemo(
-    () => ({ ...state, roomId, send, subscribeToDrawing, dismissError, dismissNotice }),
-    [state, roomId, send, subscribeToDrawing, dismissError, dismissNotice],
+    () => ({ ...state, roomId, send, subscribeToDrawing, dismissError, dismissNotice, retry }),
+    [state, roomId, send, subscribeToDrawing, dismissError, dismissNotice, retry],
   );
 }

@@ -271,6 +271,22 @@ pub struct Room {
     pub generation_retry_at: Option<u64>,
     pub generation_error: Option<String>,
     pub chat: VecDeque<ChatMessage>,
+    /// Assentos de quem caiu e não voltou dentro da tolerância. Guardam o
+    /// placar até a sala acabar, para a reconexão não custar a partida inteira.
+    pub reserved_seats: Vec<ReservedSeat>,
+}
+
+/// Vaga guardada de um jogador que estourou a tolerância de reconexão.
+///
+/// A reivindicação é feita apenas pelo `session_token`, que nunca sai do
+/// navegador do dono: ninguém herda placar entrando com o mesmo apelido.
+#[derive(Debug, Clone)]
+pub struct ReservedSeat {
+    pub player_id: PlayerId,
+    pub session_token: String,
+    pub nickname: String,
+    pub score: u32,
+    pub reserved_at: Instant,
 }
 
 pub const CHAT_HISTORY_LIMIT: usize = 60;

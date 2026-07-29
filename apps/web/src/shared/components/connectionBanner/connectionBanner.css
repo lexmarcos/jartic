@@ -1,0 +1,12 @@
+.connection-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+/* O viewport dos avisos é transparente a cliques; o botão precisa voltar a
+   receber. */
+.connection-banner .button {
+  pointer-events: auto;
+}

@@ -1,4 +1,5 @@
 import type { RoomListItem } from '../services/api/rooms';
+import type { ConnectionStatus } from '../services/roomConnection/roomConnection.types';
 
 export type RoomJoinViewProps = {
   room: RoomListItem | null;
@@ -17,7 +18,7 @@ export type RoomStage = 'loading' | 'lobby' | 'game' | 'podium' | 'closed';
 
 export type RoomStageViewProps = {
   stage: RoomStage;
-  connectionStatus: 'connecting' | 'open' | 'reconnecting' | 'closed';
+  connectionStatus: ConnectionStatus;
   closedMessage: string;
   closedReason: 'leaderFinished' | 'decisionTimeout' | 'empty' | 'idle' | null;
   lastError: string | null;

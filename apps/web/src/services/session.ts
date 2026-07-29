@@ -3,8 +3,14 @@ import { z } from 'zod';
 /**
  * Identidade temporária do jogador.
  *
- * Fica em `sessionStorage` para sobreviver a um F5 sem vazar entre abas nem
- * persistir depois que o navegador fecha. A palavra secreta nunca é guardada.
+ * Fica em `localStorage` para sobreviver a um F5, ao fechamento da aba e até a
+ * um reinício do navegador: enquanto a sala existir, o token é o que devolve o
+ * jogador ao seu assento com a pontuação intacta. A palavra secreta nunca é
+ * guardada.
+ *
+ * O preço é o token passar a ser compartilhado entre abas do mesmo navegador —
+ * duas abas na mesma sala conectam como o mesmo jogador. O servidor trata isso
+ * numerando as conexões e obedecendo apenas à mais recente.
  */
 const storedSessionSchema = z.object({
   roomId: z.string(),
@@ -23,7 +29,7 @@ function sessionKey(roomId: string): string {
 
 export function saveSession(session: StoredSession): void {
   try {
-    window.sessionStorage.setItem(sessionKey(session.roomId), JSON.stringify(session));
+    window.localStorage.setItem(sessionKey(session.roomId), JSON.stringify(session));
     window.localStorage.setItem(NICKNAME_KEY, session.nickname);
   } catch {
     // Armazenamento indisponível (modo privado, por exemplo): seguimos sem ele.
@@ -32,7 +38,7 @@ export function saveSession(session: StoredSession): void {
 
 export function loadSession(roomId: string): StoredSession | null {
   try {
-    const raw = window.sessionStorage.getItem(sessionKey(roomId));
+    const raw = window.localStorage.getItem(sessionKey(roomId));
     if (!raw) return null;
     const parsed = storedSessionSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
@@ -43,7 +49,7 @@ export function loadSession(roomId: string): StoredSession | null {
 
 export function clearSession(roomId: string): void {
   try {
-    window.sessionStorage.removeItem(sessionKey(roomId));
+    window.localStorage.removeItem(sessionKey(roomId));
   } catch {
     // Nada a fazer.
   }

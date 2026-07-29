@@ -68,7 +68,7 @@ function RoomStageViewModel() {
   return (
     <>
       <ToastViewport>
-        <ConnectionBanner status={connection.connection} />
+        <ConnectionBanner status={connection.connection} onRetry={connection.retry} />
         {connection.lastError ? (
           <Toast
             message={connection.lastError}

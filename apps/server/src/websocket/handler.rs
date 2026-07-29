@@ -5,7 +5,9 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::{models::room::RoomStatus, state::AppState, websocket::connection};
+use crate::{
+    models::room::RoomStatus, rooms::state_machine, state::AppState, websocket::connection,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,13 +28,18 @@ pub async fn ws_handler(
     };
 
     let player_id = {
-        let room = shared.lock();
+        let mut room = shared.lock();
         if room.status == RoomStatus::Finished {
             return (StatusCode::GONE, "sala encerrada").into_response();
         }
         match room.player_by_token(&query.session_token) {
             Some(player) => player.id.clone(),
-            None => return (StatusCode::UNAUTHORIZED, "sessão inválida").into_response(),
+            // Quem passou da tolerância deixou o assento guardado. Reivindicar
+            // devolve o jogador à sala com o placar intacto.
+            None => match state_machine::reclaim_seat(&mut room, &query.session_token) {
+                Some(player_id) => player_id,
+                None => return (StatusCode::UNAUTHORIZED, "sessão inválida").into_response(),
+            },
         }
     };
 

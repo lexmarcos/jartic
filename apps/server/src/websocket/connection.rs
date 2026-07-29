@@ -25,20 +25,23 @@ pub async fn run(state: AppState, room_id: String, player_id: String, socket: We
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
 
     // Anexa a conexão à sala e devolve o estado oficial.
-    {
+    let epoch = {
         let Some(shared) = state.rooms.get(&room_id) else {
             return;
         };
         let mut room = shared.lock();
 
-        let first_time = {
+        let (first_time, epoch) = {
             let Some(player) = room.player_mut(&player_id) else {
                 return;
             };
+            // Assume o lugar de qualquer conexão anterior do mesmo jogador: a
+            // aba antiga deixa de receber eventos e morre no tempo de ocioso.
             player.sink = Some(tx.clone());
+            player.connection_epoch += 1;
             let first_time = !player.announced;
             player.announced = true;
-            first_time
+            (first_time, player.connection_epoch)
         };
 
         state_machine::mark_reconnected(&mut room, &player_id);
@@ -85,7 +88,9 @@ pub async fn run(state: AppState, room_id: String, player_id: String, socket: We
                 });
             }
         }
-    }
+
+        epoch
+    };
 
     let (mut sender, mut receiver) = socket.split();
 
@@ -165,15 +170,15 @@ pub async fn run(state: AppState, room_id: String, player_id: String, socket: We
         _ = &mut reader => writer.abort(),
     }
 
-    // A saída da conexão inicia o período de tolerância de reconexão.
+    // A saída da conexão inicia o período de tolerância de reconexão — a menos
+    // que outra aba já tenha assumido o jogador nesse meio-tempo.
     if let Some(shared) = state.rooms.get(&room_id) {
         let mut room = shared.lock();
-        if room.player(&player_id).is_some() {
-            state_machine::mark_disconnected(
-                &mut room,
-                &player_id,
-                state.config.player_reconnect_grace,
-            );
-        }
+        state_machine::mark_disconnected_if_current(
+            &mut room,
+            &player_id,
+            epoch,
+            state.config.player_reconnect_grace,
+        );
     }
 }

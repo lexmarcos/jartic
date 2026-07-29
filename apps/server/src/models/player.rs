@@ -57,6 +57,10 @@ pub struct Player {
     pub has_guessed: bool,
     /// Marca se a entrada do jogador já foi anunciada na sala.
     pub announced: bool,
+    /// Numera as conexões deste jogador. Com o token em `localStorage` duas
+    /// abas podem abrir a mesma sessão; só a conexão mais recente vale, e uma
+    /// aba antiga morrendo não pode declarar a queda da atual.
+    pub connection_epoch: u64,
     pub sink: Option<PlayerSink>,
     pub chat_window: RateWindow,
     pub draw_window: RateWindow,
@@ -75,6 +79,7 @@ impl Player {
             disconnected_at: Some(Instant::now()),
             has_guessed: false,
             announced: false,
+            connection_epoch: 0,
             sink: None,
             chat_window: RateWindow::default(),
             draw_window: RateWindow::default(),

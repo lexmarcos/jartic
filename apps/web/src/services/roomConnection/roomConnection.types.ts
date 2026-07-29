@@ -7,7 +7,12 @@ import type {
   ServerEventOf,
 } from '../protocol/events';
 
-export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
+/**
+ * `failed` é o fim das tentativas automáticas: a sala pode ter acabado, a
+ * sessão pode ter expirado ou a rede simplesmente não voltou. A partir daí
+ * quem decide tentar de novo é o jogador.
+ */
+export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'failed';
 
 export type GuessFeedback = {
   outcome: GuessOutcome;
@@ -55,4 +60,6 @@ export type RoomConnection = RoomState & {
   subscribeToDrawing: (listener: DrawingListener) => () => void;
   dismissError: () => void;
   dismissNotice: () => void;
+  /** Recomeça as tentativas depois de `failed`. */
+  retry: () => void;
 };

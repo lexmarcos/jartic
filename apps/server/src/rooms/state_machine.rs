@@ -13,12 +13,19 @@ use crate::{
     models::{
         events::{ContinueMode, GuessOutcome, RoomClosedReason, RoundEndReason, ServerEvent},
         now_ms,
-        player::PlayerId,
-        room::{ActiveRound, ChatKind, ChatMessage, Room, RoomStatus, RoundHit, RoundPhase},
+        player::{Player, PlayerId},
+        room::{
+            ActiveRound, ChatKind, ChatMessage, ReservedSeat, Room, RoomStatus, RoundHit,
+            RoundPhase,
+        },
     },
 };
 
 pub const MIN_PLAYERS: usize = 2;
+
+/// Por quanto tempo o placar de quem caiu fica guardado. Cobre folgadamente
+/// uma troca de rede ou um celular que dormiu, sem segurar memória para sempre.
+pub const RESERVED_SEAT_TTL: Duration = Duration::from_secs(10 * 60);
 
 /// Efeitos que precisam ser executados fora do lock da sala.
 #[derive(Debug)]
@@ -873,6 +880,29 @@ pub fn mark_disconnected(room: &mut Room, player_id: &str, grace: Duration) {
     tracing::info!(room_id = %room.id, "jogador desconectado");
 }
 
+/// Declara a queda somente se `epoch` ainda for a conexão vigente do jogador.
+///
+/// Com o token em `localStorage` duas abas compartilham a mesma sessão. Sem
+/// essa checagem, fechar a aba antiga marcaria como caído um jogador que segue
+/// online pela aba nova — e, passada a tolerância, ele sairia da sala no meio
+/// da partida.
+pub fn mark_disconnected_if_current(
+    room: &mut Room,
+    player_id: &str,
+    epoch: u64,
+    grace: Duration,
+) -> bool {
+    let is_current = room
+        .player(player_id)
+        .is_some_and(|player| player.connection_epoch == epoch);
+
+    if is_current {
+        mark_disconnected(room, player_id, grace);
+    }
+
+    is_current
+}
+
 pub fn mark_reconnected(room: &mut Room, player_id: &str) {
     if let Some(player) = room.player_mut(player_id) {
         player.connected = true;
@@ -884,6 +914,78 @@ pub fn mark_reconnected(room: &mut Room, player_id: &str) {
         }
     }
     room.touch();
+}
+
+/// Guarda o placar de quem vai sair por ter estourado a tolerância.
+///
+/// Só faz sentido para queda de conexão: quem sai pelo botão ou é expulso não
+/// deixa assento para trás.
+fn reserve_seat(room: &mut Room, player_id: &str) {
+    let Some(player) = room.player(player_id) else {
+        return;
+    };
+
+    let seat = ReservedSeat {
+        player_id: player.id.clone(),
+        session_token: player.session_token.clone(),
+        nickname: player.nickname.clone(),
+        score: player.score,
+        reserved_at: Instant::now(),
+    };
+
+    room.reserved_seats
+        .retain(|existing| existing.session_token != seat.session_token);
+    room.reserved_seats.push(seat);
+}
+
+/// Devolve à sala o jogador cujo assento estava guardado, com o placar intacto.
+///
+/// Devolve `None` quando não há assento para o token, quando ele já expirou ou
+/// quando a sala encheu enquanto o jogador estava fora — nesses casos a
+/// conexão é recusada e o cliente mostra o motivo.
+pub fn reclaim_seat(room: &mut Room, session_token: &str) -> Option<PlayerId> {
+    if room.status == RoomStatus::Finished {
+        return None;
+    }
+
+    let index = room
+        .reserved_seats
+        .iter()
+        .position(|seat| seat.session_token == session_token)?;
+
+    if room.reserved_seats[index].reserved_at.elapsed() > RESERVED_SEAT_TTL {
+        room.reserved_seats.remove(index);
+        return None;
+    }
+    if room.players.len() >= room.settings.max_players {
+        return None;
+    }
+
+    let seat = room.reserved_seats.remove(index);
+    let player_id = seat.player_id.clone();
+
+    let mut player = Player::new(seat.nickname.clone());
+    player.id = seat.player_id;
+    player.session_token = seat.session_token;
+    player.score = seat.score;
+    // `announced` evita um segundo "entrou na sala": quem volta recebe a
+    // mensagem de retorno logo abaixo.
+    player.announced = true;
+
+    room.players.push(player);
+    if !room.turn_order.contains(&player_id) {
+        room.turn_order.push(player_id.clone());
+    }
+
+    let nickname = seat.nickname;
+    system_message(
+        room,
+        format!("{nickname} voltou com {} pontos.", seat.score),
+    );
+    room.touch();
+    tracing::info!(room_id = %room.id, "jogador reivindicou o assento guardado");
+
+    Some(player_id)
 }
 
 /// Remove definitivamente um jogador (saída voluntária, expulsão ou tempo de
@@ -981,8 +1083,14 @@ pub fn tick(room: &mut Room, config: &Config) -> Vec<SideEffect> {
         .collect();
 
     for player_id in expired {
-        remove_player(room, &player_id, "saiu da sala.");
+        // O placar fica guardado: a queda tira o jogador da sala, não a
+        // partida dele.
+        reserve_seat(room, &player_id);
+        remove_player(room, &player_id, "perdeu a conexão.");
     }
+
+    room.reserved_seats
+        .retain(|seat| seat.reserved_at.elapsed() <= RESERVED_SEAT_TTL);
 
     // 2. Sala sem ninguém desaparece na hora.
     if room.players.is_empty() {
@@ -1160,6 +1268,7 @@ mod tests {
             generation_retry_at: None,
             generation_error: None,
             chat: VecDeque::new(),
+            reserved_seats: Vec::new(),
         }
     }
 
@@ -1509,6 +1618,133 @@ mod tests {
         tick(&mut room, &config);
 
         assert!(room.player(&victim).is_none());
+    }
+
+    /// Deixa o jogador sair pela expiração da tolerância, como o `tick` faria.
+    fn drop_after_grace(room: &mut Room, player_id: &str, config: &Config) {
+        mark_disconnected(room, player_id, config.player_reconnect_grace);
+        if let Some(player) = room.player_mut(player_id) {
+            player.disconnected_at =
+                Some(Instant::now() - config.player_reconnect_grace - Duration::from_secs(1));
+        }
+        tick(room, config);
+    }
+
+    #[test]
+    fn a_second_tab_takes_over_without_knocking_the_player_offline() {
+        let mut room = room_with(2);
+        let config = Config::from_env();
+        let player_id = room.players[1].id.clone();
+
+        // Primeira aba conecta, segunda aba assume a mesma sessão.
+        room.player_mut(&player_id)
+            .expect("jogador")
+            .connection_epoch = 1;
+        room.player_mut(&player_id).expect("jogador").connected = true;
+        room.player_mut(&player_id)
+            .expect("jogador")
+            .connection_epoch = 2;
+
+        // A aba antiga morre e tenta declarar a queda com o epoch vencido.
+        let acted =
+            mark_disconnected_if_current(&mut room, &player_id, 1, config.player_reconnect_grace);
+
+        assert!(!acted, "a conexão antiga não manda mais na sessão");
+        assert!(
+            room.player(&player_id).expect("jogador").connected,
+            "o jogador continua online pela aba nova"
+        );
+
+        // Já a aba vigente derruba normalmente.
+        let acted =
+            mark_disconnected_if_current(&mut room, &player_id, 2, config.player_reconnect_grace);
+
+        assert!(acted);
+        assert!(!room.player(&player_id).expect("jogador").connected);
+    }
+
+    #[test]
+    fn a_dropped_player_comes_back_with_the_score_intact() {
+        let mut room = room_with(3);
+        let config = Config::from_env();
+        let victim = room.players[1].id.clone();
+        let token = room.players[1].session_token.clone();
+        let nickname = room.players[1].nickname.clone();
+        room.player_mut(&victim).expect("jogador").score = 60;
+
+        drop_after_grace(&mut room, &victim, &config);
+        assert!(
+            room.player(&victim).is_none(),
+            "saiu da lista durante a queda"
+        );
+
+        let reclaimed = reclaim_seat(&mut room, &token).expect("assento reivindicado");
+
+        assert_eq!(reclaimed, victim, "mantém o mesmo id de jogador");
+        let player = room.player(&victim).expect("jogador de volta");
+        assert_eq!(player.score, 60);
+        assert_eq!(player.nickname, nickname);
+        assert!(room.turn_order.contains(&victim), "volta ao rodízio");
+        assert!(room.reserved_seats.is_empty(), "assento consumido");
+    }
+
+    #[test]
+    fn only_the_original_session_token_claims_the_seat() {
+        let mut room = room_with(3);
+        let config = Config::from_env();
+        let victim = room.players[1].id.clone();
+        room.player_mut(&victim).expect("jogador").score = 45;
+
+        drop_after_grace(&mut room, &victim, &config);
+
+        assert!(reclaim_seat(&mut room, "token-de-outra-pessoa").is_none());
+        assert_eq!(room.reserved_seats.len(), 1, "o assento continua guardado");
+    }
+
+    #[test]
+    fn leaving_on_purpose_does_not_reserve_a_seat() {
+        let mut room = room_with(3);
+        let quitter = room.players[1].id.clone();
+        let token = room.players[1].session_token.clone();
+
+        remove_player(&mut room, &quitter, "saiu da sala.");
+
+        assert!(room.reserved_seats.is_empty());
+        assert!(reclaim_seat(&mut room, &token).is_none());
+    }
+
+    #[test]
+    fn a_full_room_refuses_the_returning_player() {
+        let mut room = room_with(3);
+        let config = Config::from_env();
+        let victim = room.players[1].id.clone();
+        let token = room.players[1].session_token.clone();
+
+        drop_after_grace(&mut room, &victim, &config);
+        // A vaga liberada foi ocupada enquanto o jogador estava fora.
+        room.settings.max_players = room.players.len();
+
+        assert!(reclaim_seat(&mut room, &token).is_none());
+    }
+
+    #[test]
+    fn a_seat_kept_for_too_long_expires() {
+        let mut room = room_with(3);
+        let config = Config::from_env();
+        let victim = room.players[1].id.clone();
+        let token = room.players[1].session_token.clone();
+
+        drop_after_grace(&mut room, &victim, &config);
+        room.reserved_seats[0].reserved_at =
+            Instant::now() - RESERVED_SEAT_TTL - Duration::from_secs(1);
+
+        assert!(reclaim_seat(&mut room, &token).is_none());
+
+        tick(&mut room, &config);
+        assert!(
+            room.reserved_seats.is_empty(),
+            "o ticker limpa o assento vencido"
+        );
     }
 
     #[test]
