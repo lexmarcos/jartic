@@ -13,7 +13,10 @@ export function PodiumView(props: PodiumViewProps) {
       <ol className="podium__steps">
         {props.steps.map((step) => (
           <li key={step.place} className={`podium__step ${step.heightClass}`}>
-            <span className={`podium__medal podium__medal--${step.medalTone}`} aria-hidden="true">
+            <span
+              className={`podium__medal podium__medal--${step.medalTone}`}
+              aria-hidden="true"
+            >
               <Icon name="trophy" />
             </span>
             <span className="podium__name">{step.entry ? step.entry.nickname : '—'}</span>

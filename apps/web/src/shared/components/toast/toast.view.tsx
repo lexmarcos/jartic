@@ -1,5 +1,6 @@
 import './toast.css';
 
+import { Icon } from '../icon';
 import type { ToastProps, ToastViewportProps } from './toast.types';
 
 export function ToastViewport(props: ToastViewportProps) {
@@ -19,9 +20,7 @@ export function Toast(props: ToastProps) {
       role={tone === 'error' ? 'alert' : 'status'}
       aria-atomic="true"
     >
-      <span className="toast__icon" aria-hidden="true">
-        {tone === 'error' ? '!' : 'i'}
-      </span>
+      <Icon className="toast__icon" name={tone === 'error' ? 'alert' : 'info'} />
       <span className="toast__message">{props.message}</span>
       {props.onDismiss ? (
         <button
@@ -30,7 +29,7 @@ export function Toast(props: ToastProps) {
           aria-label="Fechar aviso"
           onClick={props.onDismiss}
         >
-          ×
+          <Icon name="close" />
         </button>
       ) : null}
     </div>

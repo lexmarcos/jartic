@@ -40,11 +40,17 @@ export function useGameChatModel(props: GameChatProps) {
   /* Coluna "Palpites": conversa e tentativas. Coluna "Registros": entradas,
    * saídas e avisos do sistema — separados como no Gartic. */
   const guessRows = useMemo(
-    () => rows.filter((row) => row.kind === 'player' || row.kind === 'correct' || row.kind === 'close'),
+    () =>
+      rows.filter(
+        (row) => row.kind === 'player' || row.kind === 'correct' || row.kind === 'close',
+      ),
     [rows],
   );
   const recordRows = useMemo(
-    () => rows.filter((row) => row.kind === 'system' || row.kind === 'join' || row.kind === 'leave'),
+    () =>
+      rows.filter(
+        (row) => row.kind === 'system' || row.kind === 'join' || row.kind === 'leave',
+      ),
     [rows],
   );
 

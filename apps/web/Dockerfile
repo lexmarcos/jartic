@@ -5,7 +5,6 @@ WORKDIR /build/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 COPY apps/web ./
-COPY assets /build/assets
 RUN npm run build
 
 FROM nginx:alpine

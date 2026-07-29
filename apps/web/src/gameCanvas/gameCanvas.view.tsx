@@ -1,7 +1,25 @@
 import './gameCanvas.css';
 
+import {
+  FaArrowRightLong,
+  FaCircle,
+  FaEraser,
+  FaEyeDropper,
+  FaFillDrip,
+  FaPencil,
+  FaPlay,
+  FaRegCircle,
+  FaRegSquare,
+  FaRotateLeft,
+  FaRotateRight,
+  FaSlash,
+  FaSprayCanSparkles,
+  FaSquare,
+  FaRegStar,
+  FaTrashCan,
+} from 'react-icons/fa6';
+
 import { Countdown } from '../shared/components/countdown';
-import { Icon } from '../shared/components/icon';
 import { MAX_WIDTH, MIN_WIDTH, type GameCanvasViewProps } from './gameCanvas.types';
 
 /** Preenchimento da trilha do slider, no mesmo padrão da tela de criar sala. */
@@ -10,58 +28,41 @@ function sliderFill(value: number, min: number, max: number): React.CSSPropertie
   return { '--slider-fill': `${fill}%` } as React.CSSProperties;
 }
 
-const STAR_POINTS = 'm10 2.6 2.3 4.9 5.2.7-3.8 3.7 1 5.3-4.7-2.6-4.7 2.6 1-5.3-3.8-3.7 5.2-.7Z';
+/*
+ * O Font Awesome 6 não tem triângulo — nem vazado nem cheio. `FaPlay` é um
+ * triângulo sólido apontando para a direita; girado, serve para os dois, e a
+ * versão vazada sai trocando o preenchimento por contorno no próprio SVG.
+ */
+const TRIANGLE_STYLE: React.CSSProperties = { transform: 'rotate(-90deg)' };
+const TRIANGLE_OUTLINE_STYLE: React.CSSProperties = {
+  ...TRIANGLE_STYLE,
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 52,
+  strokeLinejoin: 'round',
+};
+
+const TOOL_GLYPHS: Record<GameCanvasViewProps['tool'], React.ReactNode> = {
+  pen: <FaPencil />,
+  eraser: <FaEraser />,
+  line: <FaSlash />,
+  arrow: <FaArrowRightLong />,
+  rectangle: <FaRegSquare />,
+  rectangleFilled: <FaSquare />,
+  circle: <FaRegCircle />,
+  circleFilled: <FaCircle />,
+  triangle: <FaPlay style={TRIANGLE_OUTLINE_STYLE} />,
+  triangleFilled: <FaPlay style={TRIANGLE_STYLE} />,
+  star: <FaRegStar />,
+  spray: <FaSprayCanSparkles />,
+  fill: <FaFillDrip />,
+  eyedropper: <FaEyeDropper />,
+};
 
 function ToolGlyph({ tool }: { tool: GameCanvasViewProps['tool'] }) {
-  if (tool === 'pen') return <Icon name="pencil" />;
-  if (tool === 'eraser') return <Icon name="eraser" />;
-
-  const paths: Record<
-    Exclude<GameCanvasViewProps['tool'], 'pen' | 'eraser'>,
-    React.ReactNode
-  > = {
-    fill: (
-      <>
-        <path d="m7 3 7 7-6 6-7-7 6-6Z" />
-        <path d="m5 5 7 7" />
-        <path d="M15 14c1.4 1.7 2 2.7 2 3.5a2 2 0 0 1-4 0c0-.8.6-1.8 2-3.5Z" />
-      </>
-    ),
-    line: <path d="M3 17 17 3" />,
-    arrow: (
-      <>
-        <path d="M3 17 16 4" />
-        <path d="M9.5 4H16v6.5" />
-      </>
-    ),
-    rectangle: <rect x="3" y="4" width="14" height="12" rx="1" />,
-    rectangleFilled: (
-      <rect className="game-canvas__glyph-fill" x="3" y="4" width="14" height="12" rx="1" />
-    ),
-    circle: <circle cx="10" cy="10" r="7" />,
-    circleFilled: <circle className="game-canvas__glyph-fill" cx="10" cy="10" r="7" />,
-    triangle: <path d="m10 3 8 14H2L10 3Z" />,
-    triangleFilled: <path className="game-canvas__glyph-fill" d="m10 3 8 14H2L10 3Z" />,
-    star: <path d={STAR_POINTS} />,
-    spray: (
-      <>
-        <path d="M7 8h4v9H7z" />
-        <path d="M8 8V4h2v4" />
-        <path d="M14 4h.01M17 6h.01M14 8h.01M17 10h.01M14 12h.01" />
-      </>
-    ),
-    eyedropper: (
-      <>
-        <path d="m4 16 7-7" />
-        <path d="M3 17.2 3.6 15l8.6-8.6 1.9 1.9L5.5 16.9l-2.2.6Z" />
-        <path d="m13 4 3 3" />
-      </>
-    ),
-  };
-
   return (
     <span className="game-canvas__glyph" aria-hidden="true">
-      <svg viewBox="0 0 20 20">{paths[tool]}</svg>
+      {TOOL_GLYPHS[tool]}
     </span>
   );
 }
@@ -173,7 +174,9 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               disabled={!props.canUndo}
               onClick={props.onUndo}
             >
-              ↶
+              <span className="game-canvas__glyph" aria-hidden="true">
+                <FaRotateLeft />
+              </span>
             </button>
             <button
               type="button"
@@ -183,7 +186,9 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               disabled={!props.canRedo}
               onClick={props.onRedo}
             >
-              ↷
+              <span className="game-canvas__glyph" aria-hidden="true">
+                <FaRotateRight />
+              </span>
             </button>
             <button
               type="button"
@@ -193,11 +198,7 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               onClick={props.onClear}
             >
               <span className="game-canvas__glyph" aria-hidden="true">
-                <svg viewBox="0 0 20 20">
-                  <path d="M4 6h12" />
-                  <path d="M8 6V4h4v2" />
-                  <path d="M5.5 6 6.5 17h7l1-11" />
-                </svg>
+                <FaTrashCan />
               </span>
             </button>
           </div>

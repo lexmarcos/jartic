@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo/jartic-logo.png" alt="Jartic" width="360">
+  <img src="apps/web/public/logo.png" alt="Jartic" width="360">
 </p>
 
 # Jartic
@@ -177,10 +177,10 @@ jartic/
         ai/                 trait WordGenerator, provedores e validação
         models/             Sala, jogador e contratos de eventos
     web/                    React + TypeScript + Vite (MVVM)
+      public/logo.png       Única cópia da logo: header, favicon e README
       src/
         services/           HTTP, protocolo WebSocket, sessão
         home/ createRoom/ room/ lobby/ game/ ...
-  assets/logo/
   docs/
     architecture.md         Decisões, máquina de estados e riscos
     websocket-protocol.md   Todos os eventos, limites e fluxos

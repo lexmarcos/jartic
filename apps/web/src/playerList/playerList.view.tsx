@@ -58,7 +58,7 @@ export function PlayerListView(props: PlayerListViewProps) {
                 aria-label={`Remover ${player.nickname} da sala`}
                 onClick={() => props.onKick(player.id)}
               >
-                ✕
+                <Icon name="close" />
               </button>
             ) : null}
           </li>

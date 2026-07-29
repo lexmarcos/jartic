@@ -6,22 +6,16 @@ export type SiteHeaderProps = {
   linkToHome?: boolean;
 };
 
-/**
- * A arte da logo é um PNG quadrado com muita área transparente em volta.
- * O recorte útil vive em (159, 258)–(877, 622) de 1024x1024; o CSS de
- * .site-header__logo enquadra exatamente essa faixa.
- */
+/* width/height são os do arquivo: reservam o espaço antes da arte carregar. */
 const logo = (
-  <span className="site-header__logo">
-    <img
-      className="site-header__logo-art"
-      src="/logo.png"
-      alt="Jartic"
-      width={1024}
-      height={1024}
-      decoding="async"
-    />
-  </span>
+  <img
+    className="site-header__logo"
+    src="/logo.png"
+    alt="Jartic"
+    width={730}
+    height={369}
+    decoding="async"
+  />
 );
 
 export function SiteHeaderView(props: SiteHeaderProps) {

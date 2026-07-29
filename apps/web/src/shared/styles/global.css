@@ -95,28 +95,13 @@ a {
   border-radius: var(--radius);
 }
 
-/*
- * Enquadra o recorte útil da logo (767x414 dentro de um PNG 1024x1024).
- * Sem isso sobram ~60% de altura transparente empurrando a página para baixo.
- */
+/* A arte já vem recortada justa (730x369): basta escalar pela largura. */
 .site-header__logo {
-  position: relative;
   display: block;
   width: min(440px, 76vw);
-  aspect-ratio: 767 / 414;
-  margin: 0 auto;
-  overflow: hidden;
-  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
-}
-
-.site-header__logo-art {
-  position: absolute;
-  width: 133.51%; /* 1024 / 767 */
-  /* O atributo height="1024" do HTML vence o auto do UA: precisa ser explícito. */
   height: auto;
-  max-width: none;
-  left: -17.47%; /* -159 / 767 */
-  top: -56.28%; /* -233 / 414 */
+  margin: 0 auto;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
 }
 
 .site-header__tagline {
