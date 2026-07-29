@@ -65,6 +65,7 @@ function wrapperFor(connection: Partial<RoomConnection>) {
     subscribeToDrawing: () => () => undefined,
     dismissError: vi.fn(),
     dismissNotice: vi.fn(),
+    retry: vi.fn(),
     ...connection,
   };
 
