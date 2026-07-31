@@ -15,7 +15,7 @@ use crate::{
     models::{
         events::{ServerEnvelope, ServerEvent},
         player::{sanitize_nickname, unique_nickname, Player, PlayerId},
-        room::{Room, RoomSettings, RoomStatus},
+        room::{CustomGameSettings, GameMode, Room, RoomSettings, RoomStatus},
     },
 };
 
@@ -73,6 +73,8 @@ pub struct RoomListItem {
     pub player_count: usize,
     pub max_players: usize,
     pub joinable: bool,
+    pub game_mode: GameMode,
+    pub custom: CustomGameSettings,
     pub score_target: u32,
     pub round_duration_seconds: u32,
     pub allow_join_in_progress: bool,
@@ -82,6 +84,8 @@ pub struct CreateRoomInput {
     pub nickname: String,
     pub room_name: String,
     pub theme: String,
+    pub game_mode: GameMode,
+    pub max_words_per_player: usize,
     pub max_players: usize,
     pub score_target: u32,
     pub round_duration_seconds: u32,
@@ -152,9 +156,29 @@ impl RoomManager {
         let theme = sanitize_text(&input.theme, self.config.max_theme_length)
             .ok_or_else(|| ApiError::Validation("Informe o tema dos desenhos.".into()))?;
 
+        if !(1..=10).contains(&input.max_words_per_player) {
+            return Err(ApiError::Validation(
+                "O máximo de palavras por jogador deve ficar entre 1 e 10.".into(),
+            ));
+        }
+        if input.game_mode == GameMode::Custom && !(30..=500).contains(&input.score_target) {
+            return Err(ApiError::Validation(
+                "A pontuação máxima deve ficar entre 30 e 500.".into(),
+            ));
+        }
+
         let settings = RoomSettings {
+            game_mode: input.game_mode,
+            custom: CustomGameSettings {
+                max_words_per_player: input.max_words_per_player,
+                word_submission_duration_seconds: 60,
+            },
             max_players: input.max_players.clamp(2, self.config.max_players_per_room),
-            score_target: input.score_target.clamp(30, 500),
+            score_target: if input.game_mode == GameMode::Custom {
+                input.score_target
+            } else {
+                input.score_target.clamp(30, 500)
+            },
             round_duration_seconds: input.round_duration_seconds.clamp(30, 180),
             is_public: input.is_public,
             allow_join_in_progress: input.allow_join_in_progress,
@@ -192,6 +216,7 @@ impl RoomManager {
             round: None,
             round_number: 0,
             winner_id: None,
+            winner_ids: Vec::new(),
             phase_ends_at: None,
             last_activity: Instant::now(),
             decision_timeout_ms: self.config.game_decision_timeout.as_millis() as u64,
@@ -199,6 +224,7 @@ impl RoomManager {
             word_generation_pending: false,
             generation_retry_at: None,
             generation_error: None,
+            custom_game: None,
             chat: VecDeque::new(),
             reserved_seats: Vec::new(),
         };
@@ -289,6 +315,8 @@ pub fn room_list_item(room: &Room) -> RoomListItem {
         player_count: room.players.len(),
         max_players: room.settings.max_players,
         joinable: room.joinable(),
+        game_mode: room.settings.game_mode,
+        custom: room.settings.custom.clone(),
         score_target: room.settings.score_target,
         round_duration_seconds: room.settings.round_duration_seconds,
         allow_join_in_progress: room.settings.allow_join_in_progress,
@@ -324,6 +352,8 @@ mod tests {
             nickname: "Marcosuel".into(),
             room_name: "Sala do Suel".into(),
             theme: "Bosses de Dark Souls 2".into(),
+            game_mode: GameMode::Classic,
+            max_words_per_player: 3,
             max_players: 8,
             score_target: 120,
             round_duration_seconds: 90,
@@ -343,6 +373,23 @@ mod tests {
         assert_eq!(room.players.len(), 1);
         assert_eq!(room.leader_id, outcome.player_id);
         assert_eq!(room.status, RoomStatus::Waiting);
+        assert_eq!(room.settings.game_mode, GameMode::Classic);
+    }
+
+    #[test]
+    fn creates_custom_room_with_validated_settings() {
+        let manager = manager();
+        let mut input = base_input();
+        input.game_mode = GameMode::Custom;
+        input.max_words_per_player = 5;
+
+        let (room_id, _) = manager.create_room(input).expect("sala Custom criada");
+        let shared = manager.get(&room_id).expect("sala existe");
+        let room = shared.lock();
+
+        assert_eq!(room.settings.game_mode, GameMode::Custom);
+        assert_eq!(room.settings.custom.max_words_per_player, 5);
+        assert_eq!(room.settings.custom.word_submission_duration_seconds, 60);
     }
 
     #[test]
@@ -354,12 +401,11 @@ mod tests {
     }
 
     #[test]
-    fn clamps_settings_to_safe_ranges() {
+    fn clamps_non_scoring_settings_to_safe_ranges() {
         let manager = manager();
         let mut input = base_input();
         input.max_players = 999;
         input.round_duration_seconds = 5;
-        input.score_target = 999;
 
         let (room_id, _) = manager.create_room(input).expect("sala criada");
         let shared = manager.get(&room_id).expect("sala existe");
@@ -367,7 +413,19 @@ mod tests {
 
         assert!(room.settings.max_players <= 12);
         assert_eq!(room.settings.round_duration_seconds, 30);
-        assert_eq!(room.settings.score_target, 500);
+    }
+
+    #[test]
+    fn rejects_custom_settings_outside_the_backend_limits() {
+        let manager = manager();
+        let mut input = base_input();
+        input.game_mode = GameMode::Custom;
+        input.score_target = 501;
+        assert!(manager.create_room(input).is_err());
+
+        let mut input = base_input();
+        input.max_words_per_player = 11;
+        assert!(manager.create_room(input).is_err());
     }
 
     #[test]

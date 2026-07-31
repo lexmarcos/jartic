@@ -4,6 +4,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::models::room::GameMode;
 use crate::{
     error::{ApiError, ApiResult},
     rooms::{
@@ -29,6 +30,9 @@ fn default_public() -> bool {
 fn default_language() -> String {
     "pt-BR".to_string()
 }
+fn default_max_words_per_player() -> usize {
+    3
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +40,10 @@ pub struct CreateRoomRequest {
     pub nickname: String,
     pub room_name: String,
     pub theme: String,
+    #[serde(default)]
+    pub game_mode: GameMode,
+    #[serde(default = "default_max_words_per_player")]
+    pub max_words_per_player: usize,
     #[serde(default = "default_max_players")]
     pub max_players: usize,
     #[serde(default = "default_score_target")]
@@ -79,6 +87,8 @@ pub async fn create_room(
         nickname: payload.nickname,
         room_name: payload.room_name,
         theme: payload.theme,
+        game_mode: payload.game_mode,
+        max_words_per_player: payload.max_words_per_player,
         max_players: payload.max_players,
         score_target: payload.score_target,
         round_duration_seconds: payload.round_duration_seconds,
@@ -87,13 +97,15 @@ pub async fn create_room(
         language: payload.language,
     })?;
 
-    if let Some(shared) = state.rooms.get(&room_id) {
-        let effect = {
-            let mut room = shared.lock();
-            state_machine::prefetch_words(&mut room)
-        };
-        if let Some(effect) = effect {
-            apply_effects(&state, &room_id, vec![effect]);
+    if payload.game_mode == GameMode::Classic {
+        if let Some(shared) = state.rooms.get(&room_id) {
+            let effect = {
+                let mut room = shared.lock();
+                state_machine::prefetch_words(&mut room)
+            };
+            if let Some(effect) = effect {
+                apply_effects(&state, &room_id, vec![effect]);
+            }
         }
     }
 
@@ -148,6 +160,8 @@ mod tests {
                 nickname: "Líder".into(),
                 room_name: "Sala".into(),
                 theme: "Bosses de Dark Souls 2".into(),
+                game_mode: GameMode::Classic,
+                max_words_per_player: 3,
                 max_players: 8,
                 score_target: 120,
                 round_duration_seconds: 90,
@@ -167,5 +181,35 @@ mod tests {
             room.word_generation_pending || room.word_queue.len() == INITIAL_WORD_STOCK,
             "o prefetch deve estar em andamento ou já concluído"
         );
+    }
+
+    #[tokio::test]
+    async fn creating_a_custom_room_never_starts_ai_prefetch() {
+        let state = AppState::new(Config::from_env());
+        let Json(session) = create_room(
+            State(state.clone()),
+            Json(CreateRoomRequest {
+                nickname: "Líder".into(),
+                room_name: "Sala Custom".into(),
+                theme: "Bosses de Dark Souls 2".into(),
+                game_mode: GameMode::Custom,
+                max_words_per_player: 4,
+                max_players: 8,
+                score_target: 120,
+                round_duration_seconds: 90,
+                is_public: true,
+                allow_join_in_progress: false,
+                language: "pt-BR".into(),
+            }),
+        )
+        .await
+        .expect("sala criada");
+
+        let shared = state.rooms.get(&session.room_id).expect("sala existe");
+        let room = shared.lock();
+        assert_eq!(room.settings.game_mode, GameMode::Custom);
+        assert_eq!(room.generation_id, 0);
+        assert!(!room.word_generation_pending);
+        assert!(room.word_queue.is_empty());
     }
 }

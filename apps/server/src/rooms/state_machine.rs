@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use crate::{
     config::Config,
     game::{
+        custom::{self, AfterVote},
         guesses::{dedupe_key, is_close_guess, is_correct_guess, reveals_word},
         round::{
             first_letter_index, max_hints, next_drawer, pick_reveal_index, INITIAL_WORD_STOCK,
@@ -94,7 +95,8 @@ fn broadcast_players(room: &Room) {
 /// continua `Waiting`: só mostramos a tela de preparação se o líder iniciar
 /// antes de a resposta chegar.
 pub fn prefetch_words(room: &mut Room) -> Option<SideEffect> {
-    if !matches!(room.status, RoomStatus::Waiting | RoomStatus::GameResults)
+    if room.is_custom()
+        || !matches!(room.status, RoomStatus::Waiting | RoomStatus::GameResults)
         || room.word_generation_pending
         || room.word_queue.len() >= INITIAL_WORD_STOCK
     {
@@ -160,6 +162,7 @@ pub fn start_game(room: &mut Room) -> Option<SideEffect> {
     room.turn_cursor = 0;
     room.round_number = 0;
     room.winner_id = None;
+    room.winner_ids.clear();
     room.generation_error = None;
     room.phase_ends_at = None;
     room.touch();
@@ -169,6 +172,14 @@ pub fn start_game(room: &mut Room) -> Option<SideEffect> {
         score_target = room.settings.score_target,
         "partida iniciada"
     );
+
+    if room.is_custom() {
+        room.word_queue.clear();
+        room.word_generation_pending = false;
+        room.generation_retry_at = None;
+        custom::start_word_submission(room);
+        return None;
+    }
 
     if room.word_queue.len() >= 2 {
         room.status = RoomStatus::Playing;
@@ -280,6 +291,14 @@ pub fn fail_generation(room: &mut Room, generation_id: u64, message: String) {
 // ---------------------------------------------------------------------------
 
 pub fn begin_round(room: &mut Room) {
+    if room.is_custom() {
+        if !custom::begin_round(room) {
+            system_message(room, "Não existem mais desenhos pendentes.");
+            end_game(room);
+        }
+        return;
+    }
+
     let turn_order = room.turn_order.clone();
     let mut cursor = room.turn_cursor;
     let drawer = next_drawer(&turn_order, &mut cursor, &room.players);
@@ -342,6 +361,7 @@ pub fn begin_round(room: &mut Room) {
         hints_given: 0,
         max_hints: 0,
         drawer_points: 0,
+        target_winner_id: None,
         drawer_grace_until: None,
     });
     room.touch();
@@ -516,6 +536,11 @@ pub fn end_round(room: &mut Room, reason: RoundEndReason) {
         return;
     };
 
+    if room.is_custom() {
+        custom::open_topic_vote(room, round, reason);
+        return;
+    }
+
     room.status = RoomStatus::RoundResults;
     room.phase_ends_at = Some(now_ms() + ROUND_RESULTS_SECONDS * 1000);
     room.touch();
@@ -557,6 +582,9 @@ pub fn end_game(room: &mut Room) {
             .map(|entry| entry.player_id.clone())
             .or_else(|| room.players.first().map(|player| player.id.clone()));
     }
+    if room.winner_ids.is_empty() {
+        room.winner_ids = room.winner_id.iter().cloned().collect();
+    }
     let scoreboard = room.scoreboard();
     let podium: Vec<_> = scoreboard.iter().take(3).cloned().collect();
     let Some(winner_id) = room.winner_id.clone() else {
@@ -565,11 +593,14 @@ pub fn end_game(room: &mut Room) {
 
     room.broadcast(ServerEvent::GameEnded {
         winner_id,
+        winner_ids: room.winner_ids.clone(),
         podium,
         scoreboard,
         decision_ends_at: room.phase_ends_at.unwrap_or_else(now_ms),
         server_time: now_ms(),
     });
+
+    room.custom_game = None;
 
     tracing::info!(room_id = %room.id, "partida encerrada");
 }
@@ -615,8 +646,10 @@ pub fn finish_room(room: &mut Room, reason: RoomClosedReason, message: &str) -> 
     room.used_words.clear();
     room.used_words_normalized.clear();
     room.winner_id = None;
+    room.winner_ids.clear();
     room.word_generation_pending = false;
     room.generation_retry_at = None;
+    room.custom_game = None;
     room.chat.clear();
 
     room.broadcast(ServerEvent::RoomClosed {
@@ -779,16 +812,16 @@ fn register_correct_guess(room: &mut Room, player_id: &str, author_name: &str) {
 
     if let Some(player) = room.player_mut(player_id) {
         player.has_guessed = true;
-        player.score += points;
-        player.round_score += points;
+        player.score += points as i32;
+        player.round_score += points as i32;
     }
     if let Some(drawer) = room.player_mut(&drawer_id) {
-        drawer.score += drawer_points;
-        drawer.round_score += drawer_points;
+        drawer.score += drawer_points as i32;
+        drawer.round_score += drawer_points as i32;
     }
 
     if let Some(round) = room.round.as_mut() {
-        round.drawer_points += drawer_points;
+        round.drawer_points += drawer_points as i32;
         round.correct.push(RoundHit {
             player_id: player_id.to_string(),
             nickname: author_name.to_string(),
@@ -797,7 +830,7 @@ fn register_correct_guess(room: &mut Room, player_id: &str, author_name: &str) {
         });
     }
 
-    let target = room.settings.score_target;
+    let target = room.settings.score_target as i32;
     let guesser_score = room
         .player(player_id)
         .map(|player| player.score)
@@ -808,13 +841,20 @@ fn register_correct_guess(room: &mut Room, player_id: &str, author_name: &str) {
         .unwrap_or(0);
     let guesser_reached = guesser_score >= target;
     let drawer_reached = drawer_score >= target;
-    room.winner_id = match (guesser_reached, drawer_reached) {
+    let target_winner_id = match (guesser_reached, drawer_reached) {
         (true, true) if drawer_score > guesser_score => Some(drawer_id.clone()),
         (true, true) => Some(player_id.to_string()),
         (true, false) => Some(player_id.to_string()),
         (false, true) => Some(drawer_id),
         (false, false) => None,
     };
+    if room.is_custom() {
+        if let Some(round) = room.round.as_mut() {
+            round.target_winner_id = target_winner_id.clone();
+        }
+    } else {
+        room.winner_id = target_winner_id.clone();
+    }
 
     room.send_to(
         player_id,
@@ -837,7 +877,7 @@ fn register_correct_guess(room: &mut Room, player_id: &str, author_name: &str) {
 
     broadcast_players(room);
 
-    if room.winner_id.is_some() {
+    if target_winner_id.is_some() {
         end_round(room, RoundEndReason::ScoreTarget);
     } else if room.eligible_guessers() == 0 {
         end_round(room, RoundEndReason::Everyone);
@@ -874,6 +914,13 @@ pub fn mark_disconnected(room: &mut Room, player_id: &str, grace: Duration) {
         let deadline = now_ms() + grace.as_millis() as u64;
         if let Some(round) = room.round.as_mut() {
             round.drawer_grace_until = Some(deadline);
+        }
+    }
+
+    if room.status == RoomStatus::WordSubmission {
+        custom::broadcast_submission_update(room);
+        if custom::all_connected_ready(room) && custom::finish_word_submission(room) {
+            begin_round(room);
         }
     }
 
@@ -914,6 +961,9 @@ pub fn mark_reconnected(room: &mut Room, player_id: &str) {
         }
     }
     room.touch();
+    if room.status == RoomStatus::WordSubmission {
+        custom::broadcast_submission_update(room);
+    }
 }
 
 /// Guarda o placar de quem vai sair por ter estourado a tolerância.
@@ -1017,15 +1067,21 @@ pub fn remove_player(room: &mut Room, player_id: &str, announce: &str) {
     }
 
     if room.is_drawer(player_id) {
-        let choosing = room
-            .round
-            .as_ref()
-            .is_some_and(|round| round.phase == RoundPhase::Choosing);
-        if choosing {
+        let round_not_started = room.round.as_ref().is_some_and(|round| {
+            matches!(round.phase, RoundPhase::Choosing | RoundPhase::Starting)
+        });
+        if round_not_started {
             skip_round(room);
         } else {
             end_round(room, RoundEndReason::DrawerLeft);
         }
+    }
+
+    if room.status == RoomStatus::WordSubmission
+        && custom::all_connected_ready(room)
+        && custom::finish_word_submission(room)
+    {
+        begin_round(room);
     }
 
     tracing::info!(room_id = %room.id, "jogador removido da sala");
@@ -1112,6 +1168,9 @@ pub fn tick(room: &mut Room, config: &Config) -> Vec<SideEffect> {
 
     // 4. Prazos de fase.
     match room.status {
+        RoomStatus::WordSubmission if phase_deadline_passed(room, now) => {
+            finish_custom_submission_and_begin(room);
+        }
         RoomStatus::Playing => tick_round(room, now),
         RoomStatus::RoundResults if phase_deadline_passed(room, now) => {
             room.phase_ends_at = None;
@@ -1119,6 +1178,12 @@ pub fn tick(room: &mut Room, config: &Config) -> Vec<SideEffect> {
                 end_game(room);
             } else {
                 begin_round(room);
+            }
+        }
+        RoomStatus::TopicVote if phase_deadline_passed(room, now) => {
+            match custom::finalize_topic_vote(room) {
+                AfterVote::NextRound => begin_round(room),
+                AfterVote::EndGame => end_game(room),
             }
         }
         RoomStatus::GameResults if phase_deadline_passed(room, now) => {
@@ -1136,6 +1201,12 @@ pub fn tick(room: &mut Room, config: &Config) -> Vec<SideEffect> {
     }
 
     effects
+}
+
+fn finish_custom_submission_and_begin(room: &mut Room) {
+    if custom::finish_word_submission(room) {
+        begin_round(room);
+    }
 }
 
 /// A fase atual já passou do prazo enviado ao cliente?
@@ -1165,7 +1236,7 @@ fn tick_round(room: &mut Room, now: u64) {
                 room,
                 "O desenhista não voltou. Passando para a próxima rodada.",
             );
-            if phase == RoundPhase::Choosing {
+            if matches!(phase, RoundPhase::Choosing | RoundPhase::Starting) {
                 skip_round(room);
             } else {
                 end_round(room, RoundEndReason::DrawerLeft);
@@ -1181,13 +1252,21 @@ fn tick_round(room: &mut Room, now: u64) {
         return;
     }
 
+    if phase == RoundPhase::Starting {
+        if choice_ends_at.is_some_and(|deadline| now >= deadline) {
+            custom::start_drawing(room);
+        }
+        return;
+    }
+
     if ends_at.is_some_and(|deadline| now >= deadline) {
         end_round(room, RoundEndReason::TimeUp);
     }
 }
 
 fn maybe_refill_words(room: &mut Room, now: u64) -> Option<SideEffect> {
-    if !matches!(room.status, RoomStatus::Playing | RoomStatus::RoundResults)
+    if room.is_custom()
+        || !matches!(room.status, RoomStatus::Playing | RoomStatus::RoundResults)
         || room.word_queue.len() >= REFILL_WORD_THRESHOLD
         || room.word_generation_pending
         || room
@@ -1222,7 +1301,7 @@ mod tests {
     use super::*;
     use crate::models::{
         player::Player,
-        room::{RoomSettings, RoomStatus},
+        room::{CustomGameSettings, GameMode, RoomSettings, RoomStatus},
     };
     use std::collections::{HashSet, VecDeque};
 
@@ -1242,6 +1321,8 @@ mod tests {
             name: "Sala de teste".into(),
             theme: "Animais brasileiros".into(),
             settings: RoomSettings {
+                game_mode: GameMode::Classic,
+                custom: CustomGameSettings::default(),
                 max_players: 8,
                 score_target: 120,
                 round_duration_seconds: 60,
@@ -1260,6 +1341,7 @@ mod tests {
             round: None,
             round_number: 0,
             winner_id: None,
+            winner_ids: Vec::new(),
             phase_ends_at: None,
             last_activity: Instant::now(),
             decision_timeout_ms: 60_000,
@@ -1267,6 +1349,7 @@ mod tests {
             word_generation_pending: false,
             generation_retry_at: None,
             generation_error: None,
+            custom_game: None,
             chat: VecDeque::new(),
             reserved_seats: Vec::new(),
         }
@@ -2187,5 +2270,388 @@ mod tests {
             .word_queue
             .iter()
             .any(|word| word.as_str() == "Palavra0"));
+    }
+
+    fn custom_room(player_count: usize) -> Room {
+        let mut room = room_with(player_count);
+        room.settings.game_mode = GameMode::Custom;
+        room.settings.custom.max_words_per_player = 3;
+        room
+    }
+
+    fn start_custom_with(room: &mut Room, submissions: Vec<Vec<&str>>) {
+        assert!(start_game(room).is_none());
+        assert_eq!(room.status, RoomStatus::WordSubmission);
+        let player_ids: Vec<_> = room
+            .players
+            .iter()
+            .map(|player| player.id.clone())
+            .collect();
+        for (player_id, words) in player_ids.iter().zip(submissions) {
+            custom::submit_words(
+                room,
+                player_id,
+                words.into_iter().map(str::to_string).collect(),
+            )
+            .expect("palavras aceitas");
+            custom::set_ready(room, player_id).expect("pronto");
+        }
+        assert!(custom::all_connected_ready(room));
+        assert!(custom::finish_word_submission(room));
+        begin_round(room);
+        custom::start_drawing(room);
+    }
+
+    #[test]
+    fn custom_game_starts_with_word_submission_without_ai() {
+        let mut room = custom_room(2);
+
+        assert!(start_game(&mut room).is_none());
+
+        assert_eq!(room.status, RoomStatus::WordSubmission);
+        assert!(!room.word_generation_pending);
+        assert!(room.word_queue.is_empty());
+        assert!(room.phase_ends_at.is_some());
+    }
+
+    #[test]
+    fn custom_preparation_finishes_when_every_connected_player_is_ready() {
+        let mut room = custom_room(2);
+        start_game(&mut room);
+        let ids: Vec<_> = room
+            .players
+            .iter()
+            .map(|player| player.id.clone())
+            .collect();
+        custom::submit_words(&mut room, &ids[0], vec!["Aldia".into()]).expect("palavra");
+        custom::set_ready(&mut room, &ids[0]).expect("primeiro pronto");
+        assert!(!custom::all_connected_ready(&room));
+
+        custom::submit_words(&mut room, &ids[1], vec!["Sir Alonne".into()]).expect("palavra");
+        assert!(custom::set_ready(&mut room, &ids[1]).expect("segundo pronto"));
+        assert!(custom::finish_word_submission(&mut room));
+        begin_round(&mut room);
+
+        assert_eq!(room.status, RoomStatus::Playing);
+        assert_eq!(room.round_number, 1);
+    }
+
+    #[test]
+    fn custom_preparation_finishes_automatically_at_sixty_seconds() {
+        let mut room = custom_room(2);
+        start_game(&mut room);
+        let first = room.players[0].id.clone();
+        custom::submit_words(&mut room, &first, vec!["Aldia".into()]).expect("rascunho salvo");
+        room.phase_ends_at = Some(now_ms().saturating_sub(1));
+
+        tick(&mut room, &Config::from_env());
+
+        assert_eq!(room.status, RoomStatus::Playing);
+        assert_eq!(room.drawer_id(), Some(&first));
+    }
+
+    #[test]
+    fn custom_reveals_the_current_word_before_unlocking_the_board() {
+        let mut room = custom_room(2);
+        start_game(&mut room);
+        let ids: Vec<_> = room
+            .players
+            .iter()
+            .map(|player| player.id.clone())
+            .collect();
+        custom::submit_words(&mut room, &ids[0], vec!["Aldia".into()]).expect("palavra");
+        custom::set_ready(&mut room, &ids[0]).expect("primeiro pronto");
+        custom::submit_words(&mut room, &ids[1], Vec::new()).expect("lista vazia");
+        custom::set_ready(&mut room, &ids[1]).expect("segundo pronto");
+        assert!(custom::finish_word_submission(&mut room));
+
+        begin_round(&mut room);
+
+        let preview = room.round.as_ref().expect("rodada em prévia");
+        assert_eq!(preview.phase, RoundPhase::Starting);
+        assert!(preview.choice_ends_at.is_some());
+        assert!(preview.ends_at.is_none());
+        let public_json = serde_json::to_string(&preview.public_view(room.nickname_of(&ids[0])))
+            .expect("rodada pública");
+        assert!(!public_json.contains("Aldia"));
+
+        room.round
+            .as_mut()
+            .expect("rodada em prévia")
+            .choice_ends_at = Some(now_ms().saturating_sub(1));
+        tick(&mut room, &Config::from_env());
+
+        let drawing = room.round.as_ref().expect("rodada liberada");
+        assert_eq!(drawing.phase, RoundPhase::Drawing);
+        assert!(drawing.choice_ends_at.is_none());
+        assert!(drawing.ends_at.is_some());
+    }
+
+    #[test]
+    fn custom_player_may_submit_fewer_words_or_none() {
+        let mut room = custom_room(2);
+        start_custom_with(&mut room, vec![vec!["Aldia"], vec![]]);
+
+        let only_drawer = room.players[0].id.clone();
+        assert_eq!(room.turn_order, vec![only_drawer.clone()]);
+        assert_eq!(room.drawer_id(), Some(&only_drawer));
+    }
+
+    #[test]
+    fn custom_rejects_words_above_the_limit_and_locks_ready_lists() {
+        let mut room = custom_room(2);
+        room.settings.custom.max_words_per_player = 2;
+        start_game(&mut room);
+        let player = room.players[0].id.clone();
+
+        assert!(custom::submit_words(
+            &mut room,
+            &player,
+            vec!["Aldia".into(), "Sir Alonne".into(), "Vendrick".into()]
+        )
+        .is_err());
+
+        custom::submit_words(&mut room, &player, vec!["Aldia".into()]).expect("palavra");
+        custom::set_ready(&mut room, &player).expect("pronto");
+        assert!(custom::submit_words(&mut room, &player, vec!["Vendrick".into()]).is_err());
+    }
+
+    #[test]
+    fn custom_shuffle_and_future_words_never_enter_the_public_round() {
+        let mut room = custom_room(2);
+        start_custom_with(
+            &mut room,
+            vec![vec!["Aldia", "Sir Alonne", "Vendrick"], vec![]],
+        );
+        let drawer = room.players[0].id.clone();
+        let stored = room
+            .custom_game
+            .as_ref()
+            .and_then(|custom| custom.words_by_player.get(&drawer))
+            .expect("fila privada");
+        assert_ne!(stored.words, stored.shuffled_words);
+        assert_eq!(stored.current_word_index, 1);
+
+        let public = room
+            .round
+            .as_ref()
+            .expect("rodada")
+            .public_view(room.nickname_of(&drawer));
+        let json = serde_json::to_string(&public).expect("json público");
+        assert!(!json.contains(&stored.shuffled_words[0]));
+        assert!(!json.contains(&stored.shuffled_words[1]));
+        assert!(room.word_submission_view(&drawer).is_none());
+    }
+
+    #[test]
+    fn custom_uses_each_players_private_queue_in_rotating_order() {
+        let mut room = custom_room(2);
+        let first = room.players[0].id.clone();
+        let second = room.players[1].id.clone();
+        start_custom_with(
+            &mut room,
+            vec![vec!["Aldia", "Vendrick"], vec!["Sir Alonne"]],
+        );
+        assert_eq!(room.drawer_id(), Some(&first));
+
+        end_round(&mut room, RoundEndReason::TimeUp);
+        custom::finalize_topic_vote(&mut room);
+        begin_round(&mut room);
+        assert_eq!(room.drawer_id(), Some(&second));
+
+        end_round(&mut room, RoundEndReason::TimeUp);
+        custom::finalize_topic_vote(&mut room);
+        begin_round(&mut room);
+        assert_eq!(room.drawer_id(), Some(&first));
+    }
+
+    #[test]
+    fn custom_returns_safely_to_lobby_when_nobody_submits_words() {
+        let mut room = custom_room(2);
+        start_game(&mut room);
+        room.phase_ends_at = Some(now_ms().saturating_sub(1));
+
+        tick(&mut room, &Config::from_env());
+
+        assert_eq!(room.status, RoomStatus::Waiting);
+        assert!(room.round.is_none());
+        assert!(room.custom_game.is_none());
+    }
+
+    #[test]
+    fn duplicate_topic_vote_is_rejected_and_no_majority_keeps_scores() {
+        let mut room = custom_room(3);
+        start_custom_with(&mut room, vec![vec!["Aldia"], vec![], vec![]]);
+        let voters: Vec<_> = room
+            .players
+            .iter()
+            .map(|player| player.id.clone())
+            .collect();
+        let drawer = room.drawer_id().cloned().expect("desenhista");
+        room.player_mut(&drawer).expect("jogador").score = 7;
+        end_round(&mut room, RoundEndReason::TimeUp);
+        let round_id = room.topic_vote_view().expect("votação").round_id;
+
+        custom::submit_topic_vote(&mut room, &voters[0], &round_id, true).expect("voto");
+        assert!(custom::submit_topic_vote(&mut room, &voters[0], &round_id, true).is_err());
+        custom::submit_topic_vote(&mut room, &voters[1], &round_id, false).expect("voto");
+        assert!(
+            custom::submit_topic_vote(&mut room, &voters[2], &round_id, false).expect("voto final")
+        );
+
+        assert_eq!(custom::finalize_topic_vote(&mut room), AfterVote::EndGame);
+        assert_eq!(room.player(&drawer).expect("jogador").score, 7);
+    }
+
+    #[test]
+    fn approved_topic_vote_removes_only_drawer_round_points_and_adds_ten() {
+        let mut room = custom_room(2);
+        start_custom_with(&mut room, vec![vec!["Aldia"], vec![]]);
+        let drawer = room.drawer_id().cloned().expect("desenhista");
+        room.player_mut(&drawer).expect("jogador").score = 5;
+        {
+            let round = room.round.as_mut().expect("rodada");
+            round.drawer_points = 3;
+        }
+        end_round(&mut room, RoundEndReason::TimeUp);
+        let vote = room.topic_vote_view().expect("votação");
+        let voters: Vec<_> = room
+            .players
+            .iter()
+            .map(|player| player.id.clone())
+            .collect();
+        for voter in voters {
+            custom::submit_topic_vote(&mut room, &voter, &vote.round_id, true).expect("voto");
+        }
+
+        assert_eq!(custom::finalize_topic_vote(&mut room), AfterVote::EndGame);
+        assert_eq!(room.player(&drawer).expect("jogador").score, -8);
+        custom::finalize_topic_vote(&mut room);
+        assert_eq!(
+            room.player(&drawer).expect("jogador").score,
+            -8,
+            "a penalidade não pode ser aplicada duas vezes"
+        );
+    }
+
+    #[test]
+    fn topic_penalty_is_processed_before_the_target_winner() {
+        let mut room = custom_room(2);
+        room.settings.score_target = 30;
+        start_custom_with(&mut room, vec![vec!["Aldia", "Vendrick"], vec![]]);
+        let drawer = room.drawer_id().cloned().expect("desenhista");
+        room.player_mut(&drawer).expect("jogador").score = 30;
+        {
+            let round = room.round.as_mut().expect("rodada");
+            round.drawer_points = 11;
+            round.target_winner_id = Some(drawer.clone());
+        }
+        end_round(&mut room, RoundEndReason::ScoreTarget);
+        let vote = room.topic_vote_view().expect("votação");
+        let voters: Vec<_> = room
+            .players
+            .iter()
+            .map(|player| player.id.clone())
+            .collect();
+        for voter in voters {
+            custom::submit_topic_vote(&mut room, &voter, &vote.round_id, true).expect("voto");
+        }
+
+        assert_eq!(custom::finalize_topic_vote(&mut room), AfterVote::NextRound);
+        assert_eq!(room.player(&drawer).expect("jogador").score, 9);
+        assert!(room.winner_id.is_none());
+    }
+
+    #[test]
+    fn custom_target_winner_is_confirmed_after_a_rejected_report() {
+        let mut room = custom_room(2);
+        room.settings.score_target = 30;
+        start_custom_with(&mut room, vec![vec!["Aldia"], vec![]]);
+        let drawer = room.drawer_id().cloned().expect("desenhista");
+        room.player_mut(&drawer).expect("jogador").score = 30;
+        room.round.as_mut().expect("rodada").target_winner_id = Some(drawer.clone());
+        end_round(&mut room, RoundEndReason::ScoreTarget);
+        let vote = room.topic_vote_view().expect("votação");
+        let voters: Vec<_> = room
+            .players
+            .iter()
+            .map(|player| player.id.clone())
+            .collect();
+        for voter in voters {
+            custom::submit_topic_vote(&mut room, &voter, &vote.round_id, false).expect("resposta");
+        }
+
+        assert_eq!(custom::finalize_topic_vote(&mut room), AfterVote::EndGame);
+        assert_eq!(room.winner_id, Some(drawer));
+    }
+
+    #[test]
+    fn custom_exhaustion_picks_the_high_score_and_all_tied_winners() {
+        let mut room = custom_room(2);
+        start_custom_with(&mut room, vec![vec!["Aldia"], vec![]]);
+        let second = room.players[1].id.clone();
+        room.player_mut(&second).expect("jogador").score = 4;
+        end_round(&mut room, RoundEndReason::TimeUp);
+        assert_eq!(custom::finalize_topic_vote(&mut room), AfterVote::EndGame);
+        assert_eq!(room.winner_ids, vec![second]);
+
+        let mut tied = custom_room(2);
+        start_custom_with(&mut tied, vec![vec!["Aldia"], vec![]]);
+        end_round(&mut tied, RoundEndReason::TimeUp);
+        assert_eq!(custom::finalize_topic_vote(&mut tied), AfterVote::EndGame);
+        assert_eq!(tied.winner_ids.len(), 2);
+    }
+
+    #[test]
+    fn disconnect_during_custom_preparation_can_release_the_ready_players() {
+        let mut room = custom_room(2);
+        start_game(&mut room);
+        let first = room.players[0].id.clone();
+        let second = room.players[1].id.clone();
+        custom::submit_words(&mut room, &first, vec!["Aldia".into()]).expect("palavra");
+        custom::set_ready(&mut room, &first).expect("pronto");
+
+        mark_disconnected(&mut room, &second, Duration::from_secs(20));
+
+        assert_eq!(room.status, RoomStatus::Playing);
+        assert_eq!(room.drawer_id(), Some(&first));
+    }
+
+    #[test]
+    fn disconnect_during_custom_drawing_opens_the_official_vote_after_grace() {
+        let mut room = custom_room(2);
+        start_custom_with(&mut room, vec![vec!["Aldia"], vec![]]);
+        let drawer = room.drawer_id().cloned().expect("desenhista");
+        mark_disconnected(&mut room, &drawer, Duration::from_secs(20));
+        room.round.as_mut().expect("rodada").drawer_grace_until = Some(now_ms().saturating_sub(1));
+
+        tick(&mut room, &Config::from_env());
+
+        assert_eq!(room.status, RoomStatus::TopicVote);
+        assert!(room.topic_vote_view().is_some());
+    }
+
+    #[test]
+    fn disconnected_drawers_cannot_escape_an_approved_penalty() {
+        let mut room = custom_room(2);
+        let config = Config::from_env();
+        start_custom_with(&mut room, vec![vec!["Aldia"], vec![]]);
+        let drawer = room.drawer_id().cloned().expect("desenhista");
+        let token = room.player(&drawer).expect("jogador").session_token.clone();
+        room.player_mut(&drawer).expect("jogador").score = 5;
+        room.round.as_mut().expect("rodada").drawer_points = 3;
+        mark_disconnected(&mut room, &drawer, config.player_reconnect_grace);
+        room.player_mut(&drawer).expect("jogador").disconnected_at =
+            Some(Instant::now() - config.player_reconnect_grace - Duration::from_secs(1));
+        room.round.as_mut().expect("rodada").drawer_grace_until = Some(now_ms().saturating_sub(1));
+
+        tick(&mut room, &config);
+        let vote = room.topic_vote_view().expect("votação");
+        let remaining = room.players[0].id.clone();
+        custom::submit_topic_vote(&mut room, &remaining, &vote.round_id, true).expect("voto");
+        custom::finalize_topic_vote(&mut room);
+
+        let reclaimed = reclaim_seat(&mut room, &token).expect("assento");
+        assert_eq!(room.player(&reclaimed).expect("jogador").score, -8);
     }
 }
