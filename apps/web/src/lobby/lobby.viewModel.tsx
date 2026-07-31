@@ -5,14 +5,14 @@ export function LobbyViewModel() {
   const model = useLobbyModel();
   const snapshot = model.snapshot;
 
-  if (!snapshot) return null;
+  if (!snapshot || !model.settings) return null;
 
   return (
     <LobbyView
       roomName={snapshot.room.name}
       theme={snapshot.room.theme}
       code={snapshot.room.code}
-      settings={snapshot.room.settings}
+      settings={model.settings}
       players={snapshot.players}
       currentPlayerId={snapshot.you.id}
       isLeader={snapshot.you.isLeader}
@@ -21,13 +21,15 @@ export function LobbyViewModel() {
       startHint={model.startHint}
       generationError={snapshot.generationError}
       linkCopied={model.linkCopied}
+      pendingExit={model.pendingExit}
       onCopyLink={model.handleCopyLink}
       onStart={model.handleStart}
-      onLeave={model.handleLeave}
-      onFinishRoom={model.handleFinishRoom}
+      onAskLeave={model.handleAskLeave}
+      onAskFinishRoom={model.handleAskFinishRoom}
+      onCancelExit={model.handleCancelExit}
+      onConfirmExit={model.handleConfirmExit}
       onKick={model.handleKick}
       onChangeSetting={model.handleChangeSetting}
-      onChangeMode={model.handleChangeMode}
       onToggleSetting={model.handleToggleSetting}
     />
   );

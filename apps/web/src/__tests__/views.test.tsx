@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,8 @@ import { GameCanvasView } from '../gameCanvas/gameCanvas.view';
 import { DRAW_TOOLS, PALETTE } from '../gameCanvas/gameCanvas.types';
 import { GameChat } from '../gameChat';
 import { HomeView } from '../home/home.view';
+import { LobbyView } from '../lobby/lobby.view';
+import type { LobbyViewProps } from '../lobby/lobby.types';
 import { PlayerList } from '../playerList';
 import { Podium } from '../podium';
 import { Countdown } from '../shared/components/countdown';
@@ -827,6 +829,82 @@ describe('PlayerList', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toHaveAccessibleName('Remover Jhow da sala');
+  });
+});
+
+describe('LobbyView', () => {
+  const lobbyProps = (overrides: Partial<LobbyViewProps> = {}): LobbyViewProps => ({
+    roomName: 'Sala do Suel',
+    theme: 'Bosses de Dark Souls 2',
+    code: 'ABC123',
+    settings: {
+      gameMode: 'classic',
+      custom: { maxWordsPerPlayer: 3, wordSubmissionDurationSeconds: 60 },
+      maxPlayers: 8,
+      scoreTarget: 120,
+      roundDurationSeconds: 90,
+      isPublic: true,
+      allowJoinInProgress: false,
+      language: 'pt-BR',
+    },
+    players: [],
+    currentPlayerId: 'p1',
+    isLeader: true,
+    isPreparing: false,
+    canStart: true,
+    startHint: null,
+    generationError: null,
+    linkCopied: false,
+    pendingExit: null,
+    onCopyLink: vi.fn(),
+    onStart: vi.fn(),
+    onAskLeave: vi.fn(),
+    onAskFinishRoom: vi.fn(),
+    onCancelExit: vi.fn(),
+    onConfirmExit: vi.fn(),
+    onKick: vi.fn(),
+    onChangeSetting: vi.fn(),
+    onToggleSetting: vi.fn(),
+    ...overrides,
+  });
+
+  it('não sai da sala direto: pede a segunda confirmação', async () => {
+    const onAskLeave = vi.fn();
+    renderWithRouter(<LobbyView {...lobbyProps({ onAskLeave })} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sair da sala' }));
+
+    expect(onAskLeave).toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('confirma a saída pelo diálogo', async () => {
+    const onConfirmExit = vi.fn();
+    renderWithRouter(<LobbyView {...lobbyProps({ pendingExit: 'leave', onConfirmExit })} />);
+
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Quer mesmo sair desta sala?');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sair da sala' }));
+    expect(onConfirmExit).toHaveBeenCalled();
+  });
+
+  it('avisa que finalizar a sala desconecta todo mundo', async () => {
+    const onCancelExit = vi.fn();
+    renderWithRouter(<LobbyView {...lobbyProps({ pendingExit: 'finish', onCancelExit })} />);
+
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Todo mundo é desconectado na hora');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ficar na sala' }));
+    expect(onCancelExit).toHaveBeenCalled();
+  });
+
+  it('esconde a saída da sala para quem não é líder', () => {
+    renderWithRouter(<LobbyView {...lobbyProps({ isLeader: false })} />);
+
+    expect(screen.queryByRole('button', { name: 'Finalizar sala' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sair da sala' })).toBeInTheDocument();
   });
 });
 

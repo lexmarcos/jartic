@@ -1,4 +1,4 @@
-import type { GameMode, PublicPlayer, RoomSettings } from '../services/protocol/events';
+import type { PublicPlayer, RoomSettings } from '../services/protocol/events';
 
 export type LobbyViewProps = {
   roomName: string;
@@ -13,15 +13,18 @@ export type LobbyViewProps = {
   startHint: string | null;
   generationError: string | null;
   linkCopied: boolean;
+  /** Ação de saída esperando a segunda confirmação — abre o diálogo. */
+  pendingExit: 'leave' | 'finish' | null;
   onCopyLink: () => void;
   onStart: () => void;
-  onLeave: () => void;
-  onFinishRoom: () => void;
+  onAskLeave: () => void;
+  onAskFinishRoom: () => void;
+  onCancelExit: () => void;
+  onConfirmExit: () => void;
   onKick: (playerId: string) => void;
   onChangeSetting: (
     field: 'scoreTarget' | 'roundDurationSeconds' | 'maxPlayers' | 'maxWordsPerPlayer',
     value: number,
   ) => void;
-  onChangeMode: (gameMode: GameMode) => void;
   onToggleSetting: (field: 'isPublic' | 'allowJoinInProgress', value: boolean) => void;
 };

@@ -1,57 +1,101 @@
 import './lobby.css';
 
 import { PlayerList } from '../playerList';
+import { ConfirmDialog } from '../shared/components/confirmDialog';
+import { Icon } from '../shared/components/icon';
+import { SettingSlider } from '../shared/components/settingSlider';
 import { SiteHeader } from '../shared/components/siteHeader';
+import type { GameMode } from '../services/protocol/events';
 import type { LobbyViewProps } from './lobby.types';
 
+/* O modo é escolhido na criação da sala; aqui ele é só informação. */
+const MODES: Record<GameMode, { label: string; hint: string; hasTheme: boolean }> = {
+  classic: {
+    label: 'Clássico',
+    hint: 'A IA prepara duas opções secretas por rodada.',
+    hasTheme: true,
+  },
+  custom: {
+    label: 'Custom',
+    hint: 'Cada pessoa desenha somente as próprias palavras.',
+    hasTheme: true,
+  },
+  /* Em Cores o assunto é fixo: mostrar "Tema: Cores" seria repetir o modo. */
+  colors: {
+    label: 'Cores',
+    hint: 'A resposta de cada rodada é uma cor.',
+    hasTheme: false,
+  },
+};
+
 export function LobbyView(props: LobbyViewProps) {
+  const locked = !props.isLeader;
+  const mode = MODES[props.settings.gameMode];
+
   return (
     <main className="shell stack">
-      <SiteHeader linkToHome />
+      <SiteHeader
+        linkToHome
+        tagline={
+          props.isLeader
+            ? 'Ajuste a partida e chame a galera'
+            : 'Aguardando o líder começar a partida'
+        }
+      />
 
-      <section className="panel">
+      <section className="panel panel--primary reveal reveal--1">
         <h1 className="panel__title panel__title--orange">
-          <span>{props.roomName}</span>
-          <span className="badge">Código {props.code}</span>
+          <span className="lobby__room-name">{props.roomName}</span>
         </h1>
 
-        <p className="lobby__theme">
-          <span className="lobby__theme-label">Tema</span>
-          <strong>{props.theme}</strong>
-        </p>
+        <div className="lobby__hero">
+          <div className="lobby__theme">
+            <span className="lobby__block-label">
+              {mode.hasTheme ? 'Tema da sala' : 'Modo de jogo'}
+            </span>
+            <strong className="lobby__theme-value">
+              {mode.hasTheme ? props.theme : mode.label}
+            </strong>
 
-        <div className="row">
-          <button type="button" className="button button--secondary" onClick={props.onCopyLink}>
-            {props.linkCopied ? 'Link copiado!' : 'Copiar link do convite'}
-          </button>
-          <button type="button" className="button button--ghost" onClick={props.onLeave}>
-            Sair da sala
-          </button>
-          {props.isLeader ? (
+            <p className="lobby__mode">
+              {mode.hasTheme ? <span className="chip lobby__mode-chip">{mode.label}</span> : null}
+              <span>{mode.hint}</span>
+            </p>
+          </div>
+
+          <div className="lobby__invite">
+            <span className="lobby__block-label">Convide a galera</span>
+            <p className="lobby__code" aria-label={`Código da sala: ${props.code}`}>
+              {props.code}
+            </p>
             <button
               type="button"
-              className="button button--danger"
-              onClick={props.onFinishRoom}
+              className={`button button--secondary button--block${
+                props.linkCopied ? ' lobby__copy--done' : ''
+              }`}
+              onClick={props.onCopyLink}
             >
-              Finalizar sala
+              {props.linkCopied ? 'Link copiado!' : 'Copiar link do convite'}
             </button>
-          ) : null}
+          </div>
         </div>
 
         {props.generationError ? (
           <p className="notice notice--error lobby__alert" role="alert">
-            {props.generationError}
+            <Icon name="alert" />
+            <span>{props.generationError}</span>
           </p>
         ) : null}
 
         {props.isPreparing ? (
-          <p className="notice lobby__alert blink" role="status">
-            Preparando os próximos desenhos...
+          <p className="notice notice--info lobby__alert" role="status">
+            <Icon name="pencil" />
+            <span className="blink">Preparando os próximos desenhos...</span>
           </p>
         ) : null}
       </section>
 
-      <div className="lobby__columns">
+      <div className="lobby__columns reveal reveal--2">
         <PlayerList
           players={props.players}
           currentPlayerId={props.currentPlayerId}
@@ -60,145 +104,160 @@ export function LobbyView(props: LobbyViewProps) {
           onKick={props.onKick}
         />
 
-        <section className="panel panel--tight">
-          <h2 className="panel__title">Configurações da partida</h2>
+        <section className="panel">
+          <h2 className="panel__title">
+            <span>Configurações da partida</span>
+            {locked ? <span className="badge badge--grey">só leitura</span> : null}
+          </h2>
 
-          <fieldset className="segmented lobby__mode">
-            <legend className="field__label">Modo de jogo</legend>
-            <div className="segmented__options">
-              {(
-                [
-                  { value: 'classic', label: 'Clássico' },
-                  { value: 'custom', label: 'Custom' },
-                  { value: 'colors', label: 'Cores' },
-                ] as const
-              ).map((mode) => (
-                <label className="segmented__option" key={mode.value}>
-                  <input
-                    type="radio"
-                    name="lobby-game-mode"
-                    checked={props.settings.gameMode === mode.value}
-                    disabled={!props.isLeader}
-                    onChange={() => props.onChangeMode(mode.value)}
-                  />
-                  <span>{mode.label}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          {locked ? (
+            <p className="lobby__locked-hint">
+              <Icon name="crown" />
+              <span>Só o líder da sala pode mudar estes ajustes.</span>
+            </p>
+          ) : null}
 
           <div className="lobby__settings">
-            <div className="field">
-              <label className="field__label" htmlFor="lobby-score-target">
-                {props.settings.gameMode === 'custom' ? 'Pontuação máxima' : 'Meta de pontos'}
-              </label>
-              <input
-                id="lobby-score-target"
-                className="input"
-                type="number"
-                min={30}
-                max={500}
-                step={10}
-                value={props.settings.scoreTarget}
-                disabled={!props.isLeader}
-                onChange={(event) =>
-                  props.onChangeSetting('scoreTarget', Number(event.target.value))
-                }
-              />
-            </div>
+            <SettingSlider
+              id="lobby-max-players"
+              label="Máximo de jogadores"
+              value={props.settings.maxPlayers}
+              valueLabel={`${props.settings.maxPlayers}`}
+              min={2}
+              max={12}
+              step={1}
+              hint="De 2 a 12 pessoas na sala."
+              disabled={locked}
+              onChange={(value) => props.onChangeSetting('maxPlayers', value)}
+            />
+
+            <SettingSlider
+              id="lobby-duration"
+              label="Duração da rodada"
+              value={props.settings.roundDurationSeconds}
+              valueLabel={`${props.settings.roundDurationSeconds}s`}
+              min={30}
+              max={180}
+              step={5}
+              hint="Tempo que o desenhista tem por palavra."
+              disabled={locked}
+              onChange={(value) => props.onChangeSetting('roundDurationSeconds', value)}
+            />
 
             {props.settings.gameMode === 'custom' ? (
-              <div className="field">
-                <label className="field__label" htmlFor="lobby-max-words">
-                  Palavras por jogador
-                </label>
-                <input
-                  id="lobby-max-words"
-                  className="input"
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={props.settings.custom.maxWordsPerPlayer}
-                  disabled={!props.isLeader}
-                  onChange={(event) =>
-                    props.onChangeSetting('maxWordsPerPlayer', Number(event.target.value))
-                  }
-                />
-              </div>
+              <SettingSlider
+                id="lobby-max-words"
+                label="Palavras por jogador"
+                value={props.settings.custom.maxWordsPerPlayer}
+                valueLabel={`${props.settings.custom.maxWordsPerPlayer}`}
+                min={1}
+                max={10}
+                step={1}
+                hint="Cada pessoa pode cadastrar menos, inclusive nenhuma."
+                disabled={locked}
+                onChange={(value) => props.onChangeSetting('maxWordsPerPlayer', value)}
+              />
             ) : null}
 
-            <div className="field">
-              <label className="field__label" htmlFor="lobby-duration">
-                Duração da rodada (s)
-              </label>
-              <input
-                id="lobby-duration"
-                className="input"
-                type="number"
-                min={30}
-                max={180}
-                step={5}
-                value={props.settings.roundDurationSeconds}
-                disabled={!props.isLeader}
-                onChange={(event) =>
-                  props.onChangeSetting('roundDurationSeconds', Number(event.target.value))
-                }
-              />
-            </div>
-
-            <div className="field">
-              <label className="field__label" htmlFor="lobby-max-players">
-                Máximo de jogadores
-              </label>
-              <input
-                id="lobby-max-players"
-                className="input"
-                type="number"
-                min={2}
-                max={12}
-                value={props.settings.maxPlayers}
-                disabled={!props.isLeader}
-                onChange={(event) =>
-                  props.onChangeSetting('maxPlayers', Number(event.target.value))
-                }
-              />
-            </div>
+            <SettingSlider
+              id="lobby-score-target"
+              label={
+                props.settings.gameMode === 'custom' ? 'Pontuação máxima' : 'Meta de pontos'
+              }
+              value={props.settings.scoreTarget}
+              valueLabel={`${props.settings.scoreTarget}`}
+              min={30}
+              max={500}
+              step={10}
+              hint="A partida acaba quando alguém chega lá."
+              disabled={locked}
+              onChange={(value) => props.onChangeSetting('scoreTarget', value)}
+            />
           </div>
 
           <div className="lobby__switches">
-            <label className="checkbox">
+            <label className="switch">
               <input
+                className="switch__box"
                 type="checkbox"
                 checked={props.settings.isPublic}
-                disabled={!props.isLeader}
+                disabled={locked}
                 onChange={(event) => props.onToggleSetting('isPublic', event.target.checked)}
               />
-              Sala pública
+              <span className="switch__text">
+                <span className="switch__title">Sala pública</span>
+                <span className="switch__hint">Aparece na lista da página inicial.</span>
+              </span>
             </label>
-            <label className="checkbox">
+
+            <label className="switch">
               <input
+                className="switch__box"
                 type="checkbox"
                 checked={props.settings.allowJoinInProgress}
-                disabled={!props.isLeader}
+                disabled={locked}
                 onChange={(event) =>
                   props.onToggleSetting('allowJoinInProgress', event.target.checked)
                 }
               />
-              Entrada durante a partida
+              <span className="switch__text">
+                <span className="switch__title">Entrada com a partida rolando</span>
+                <span className="switch__hint">
+                  Quem chegar atrasado entra na rodada seguinte.
+                </span>
+              </span>
             </label>
           </div>
+        </section>
+      </div>
 
+      <div className="lobby__actions-bar reveal reveal--3">
+        <div className="lobby__actions">
+          <button type="button" className="button button--ghost" onClick={props.onAskLeave}>
+            Sair da sala
+          </button>
+          {props.isLeader ? (
+            <button
+              type="button"
+              className="button button--danger"
+              onClick={props.onAskFinishRoom}
+            >
+              Finalizar sala
+            </button>
+          ) : null}
           <button
             type="button"
-            className="button button--success button--block lobby__start"
+            className="button button--lg button--success lobby__start"
             disabled={!props.canStart}
             onClick={props.onStart}
           >
             {props.isPreparing ? 'Preparando...' : 'Iniciar partida'}
           </button>
-          {props.startHint ? <p className="field__hint">{props.startHint}</p> : null}
-        </section>
+        </div>
+
+        {props.startHint ? <p className="lobby__start-hint">{props.startHint}</p> : null}
       </div>
+
+      {props.pendingExit ? (
+        <ConfirmDialog
+          tone="danger"
+          title={props.pendingExit === 'leave' ? 'Sair da sala' : 'Finalizar sala'}
+          question={
+            props.pendingExit === 'leave'
+              ? 'Quer mesmo sair desta sala?'
+              : 'Quer mesmo finalizar a sala agora?'
+          }
+          detail={
+            props.pendingExit === 'leave'
+              ? 'Você volta para a página inicial e precisa do link ou do código para entrar de novo.'
+              : 'Todo mundo é desconectado na hora e nada da partida é salvo.'
+          }
+          confirmLabel={props.pendingExit === 'leave' ? 'Sair da sala' : 'Finalizar sala'}
+          cancelLabel="Ficar na sala"
+          onConfirm={props.onConfirmExit}
+          onCancel={props.onCancelExit}
+        />
+      ) : null}
     </main>
   );
 }
