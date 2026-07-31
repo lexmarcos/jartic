@@ -239,6 +239,32 @@ describe('Podium', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Vencedores: Suel, Jhow');
   });
+
+  it('não monta degrau vazio quando faltam colocados', () => {
+    const scoreboard = [
+      { playerId: 'p1', nickname: 'Suel', score: 30, position: 1 },
+      { playerId: 'p2', nickname: 'Jhow', score: 12, position: 2 },
+    ];
+    render(
+      <Podium
+        podium={scoreboard}
+        winnerIds={['p1']}
+        scoreboard={scoreboard}
+        currentPlayerId="p1"
+        isLeader={false}
+        isPreparing={false}
+        decisionEndsAt={Date.now() + 60_000}
+        serverOffsetMs={0}
+        onFinishRoom={vi.fn()}
+        onContinueRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText('—')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /primeiro lugar/i })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /segundo lugar/i })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /terceiro lugar/i })).not.toBeInTheDocument();
+  });
 });
 
 describe('ContinueRoomModal', () => {

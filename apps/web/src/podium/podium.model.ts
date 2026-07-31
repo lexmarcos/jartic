@@ -6,20 +6,22 @@ const STEPS: Array<{
   place: 1 | 2 | 3;
   medalTone: PodiumStep['medalTone'];
   heightClass: string;
+  /* A taça sobe do último lugar para o primeiro: a vitória chega por último. */
+  delayMs: number;
 }> = [
-  { place: 2, medalTone: 'silver', heightClass: 'podium__step--second' },
-  { place: 1, medalTone: 'gold', heightClass: 'podium__step--first' },
-  { place: 3, medalTone: 'bronze', heightClass: 'podium__step--third' },
+  { place: 2, medalTone: 'silver', heightClass: 'podium__step--second', delayMs: 260 },
+  { place: 1, medalTone: 'gold', heightClass: 'podium__step--first', delayMs: 520 },
+  { place: 3, medalTone: 'bronze', heightClass: 'podium__step--third', delayMs: 0 },
 ];
 
-/** Monta o pódio em ordem visual (2º, 1º, 3º). */
+/** Monta o pódio em ordem visual (2º, 1º, 3º), sem degraus vazios. */
 export function usePodiumModel(props: PodiumProps) {
   const steps = useMemo<PodiumStep[]>(
     () =>
       STEPS.map((step) => ({
         ...step,
         entry: props.podium.find((entry) => entry.position === step.place) ?? null,
-      })),
+      })).filter((step): step is PodiumStep => step.entry !== null),
     [props.podium],
   );
   const winnerNames = useMemo(

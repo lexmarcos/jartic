@@ -14,10 +14,12 @@ export type PodiumProps = {
 };
 
 export type PodiumStep = {
-  entry: ScoreEntry | null;
+  entry: ScoreEntry;
   place: 1 | 2 | 3;
   medalTone: 'gold' | 'silver' | 'bronze';
   heightClass: string;
+  /** Atraso da entrada da taça, para os degraus subirem em sequência. */
+  delayMs: number;
 };
 
 export type PodiumViewProps = {

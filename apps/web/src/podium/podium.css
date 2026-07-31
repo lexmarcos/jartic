@@ -1,14 +1,22 @@
+.podium {
+  position: relative;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------- degraus */
+
 .podium__steps {
   list-style: none;
   margin: 0 0 16px;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   gap: 8px;
   align-items: end;
 }
 
 .podium__step {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -19,39 +27,41 @@
   border: 3px solid var(--color-ink);
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   box-shadow: var(--shadow-window-sm);
+  overflow: hidden;
   overflow-wrap: anywhere;
+  /* O degrau sobe do chão, como se estivesse sendo empurrado para cima. */
+  animation: podium-rise 620ms var(--ease-out) both;
 }
 
 .podium__step--first {
-  min-height: 170px;
+  min-height: 190px;
   background: linear-gradient(180deg, #ffe680 0%, var(--color-highlight) 100%);
 }
 
 .podium__step--second {
-  min-height: 135px;
+  min-height: 150px;
   background: linear-gradient(180deg, #f2f4fb 0%, #c8cee4 100%);
 }
 
 .podium__step--third {
-  min-height: 115px;
+  min-height: 128px;
   background: linear-gradient(180deg, #ffcfa0 0%, #d98d4f 100%);
 }
 
-.podium__medal .icon {
-  width: 30px;
-  height: 30px;
-}
-
-.podium__medal--gold {
-  color: #d4a017;
-}
-
-.podium__medal--silver {
-  color: #8e97a8;
-}
-
-.podium__medal--bronze {
-  color: #a9602c;
+/* Brilho que atravessa o degrau do campeão depois que ele assenta. */
+.podium__step--first::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.75) 50%,
+    transparent 65%
+  );
+  transform: translateX(-120%);
+  animation: podium-shine 2.6s 1.1s var(--ease-in-out) infinite;
+  pointer-events: none;
 }
 
 .podium__name {
@@ -69,8 +79,90 @@
   color: var(--color-muted);
 }
 
+/* O nome do campeão chega com um empurrãozinho a mais. */
+.podium__step--first .podium__name {
+  font-size: 1.15rem;
+  animation: podium-pop 480ms 760ms var(--ease-out) both;
+}
+
+/* ------------------------------------------------------------- confete */
+
+.podium__confetti {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.podium__confetti-piece {
+  position: absolute;
+  top: -24px;
+  width: 10px;
+  height: 14px;
+  border: 2px solid var(--color-ink);
+  border-radius: 2px;
+  /* `both` segura o último quadro: o papel cai uma vez e some. */
+  animation: podium-confetti linear both;
+}
+
+.podium__confetti-piece--a {
+  background: var(--color-highlight);
+}
+
+.podium__confetti-piece--b {
+  background: var(--color-primary);
+}
+
+.podium__confetti-piece--c {
+  background: var(--color-secondary);
+}
+
+.podium__confetti-piece--d {
+  background: var(--color-success);
+  border-radius: 999px;
+}
+
+/* ------------------------------------------------------------- ranking */
+
+/*
+ * Só no fim de partida: o mesmo placar aparece durante o jogo, onde uma
+ * entrada em cascata a cada atualização seria enjoativa.
+ */
+.podium .scoreboard {
+  position: relative;
+  z-index: 2;
+}
+
+.podium .scoreboard__row {
+  animation: podium-slide-in 420ms var(--ease-out) both;
+}
+
+.podium .scoreboard__row:nth-child(1) {
+  animation-delay: 700ms;
+}
+.podium .scoreboard__row:nth-child(2) {
+  animation-delay: 780ms;
+}
+.podium .scoreboard__row:nth-child(3) {
+  animation-delay: 860ms;
+}
+.podium .scoreboard__row:nth-child(4) {
+  animation-delay: 940ms;
+}
+.podium .scoreboard__row:nth-child(5) {
+  animation-delay: 1020ms;
+}
+.podium .scoreboard__row:nth-child(n + 6) {
+  animation-delay: 1100ms;
+}
+
+/* --------------------------------------------------------------- ações */
+
 .podium__leader,
 .podium__waiting {
+  position: relative;
+  z-index: 2;
   margin-top: 14px;
   padding: 12px;
   background: var(--color-panel-alt);
@@ -91,4 +183,65 @@
 
 .podium__status {
   margin-top: 14px;
+}
+
+/* ------------------------------------------------------------- quadros */
+
+@keyframes podium-rise {
+  from {
+    opacity: 0;
+    transform: translateY(60%);
+  }
+}
+
+@keyframes podium-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes podium-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+@keyframes podium-shine {
+  0%,
+  55% {
+    transform: translateX(-120%);
+  }
+  85%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+@keyframes podium-confetti {
+  from {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(560px) rotate(var(--confetti-spin, 180deg));
+  }
+}
+
+/* O global já zera durações, mas o confete não deve nem ocupar espaço. */
+@media (prefers-reduced-motion: reduce) {
+  .podium__confetti,
+  .podium__step--first::after {
+    display: none;
+  }
 }
