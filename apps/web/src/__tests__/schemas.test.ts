@@ -79,7 +79,7 @@ describe('schemas de entrada', () => {
     expect(createRoomSchema.safeParse({ ...base, scoreTarget: 501 }).success).toBe(false);
   });
 
-  it('aceita os modos Clássico e Custom e limita as palavras', () => {
+  it('aceita Clássico, Custom e Cores e limita as palavras', () => {
     const base = {
       nickname: 'Suel',
       theme: 'Bosses de Dark Souls 2',
@@ -95,6 +95,13 @@ describe('schemas de entrada', () => {
       createRoomSchema.safeParse({
         ...base,
         gameMode: 'classic',
+        maxWordsPerPlayer: 3,
+      }).success,
+    ).toBe(true);
+    expect(
+      createRoomSchema.safeParse({
+        ...base,
+        gameMode: 'colors',
         maxWordsPerPlayer: 3,
       }).success,
     ).toBe(true);
@@ -205,6 +212,48 @@ describe('protocolo do servidor', () => {
       }),
     );
     expect(hint?.type).toBe('round.hint');
+  });
+
+  it('decodifica seleção e paleta privadas do modo Cores', () => {
+    const choices = parseServerEvent(
+      JSON.stringify({
+        type: 'round.color_choices',
+        eventId: 'colors-1',
+        timestamp: 1,
+        roundId: 'r1',
+        choices: ['red', 'yellow'],
+        selectionEndsAt: 10_000,
+      }),
+    );
+    expect(choices?.type).toBe('round.color_choices');
+
+    const palette = parseServerEvent(
+      JSON.stringify({
+        type: 'round.color_palette',
+        eventId: 'colors-2',
+        timestamp: 2,
+        roundId: 'r1',
+        selectedTargetColor: 'red',
+        allowedDrawingColor: 'purple',
+        palette: ['#E9D5FF', '#C084FC', '#A855F7', '#7E22CE', '#581C87'],
+        autoSelected: false,
+      }),
+    );
+    expect(palette?.type).toBe('round.color_palette');
+
+    const malformed = parseServerEvent(
+      JSON.stringify({
+        type: 'round.color_palette',
+        eventId: 'colors-3',
+        timestamp: 3,
+        roundId: 'r1',
+        selectedTargetColor: 'red',
+        allowedDrawingColor: 'purple',
+        palette: ['#E9D5FF'],
+        autoSelected: false,
+      }),
+    );
+    expect(malformed).toBeNull();
   });
 
   it('aceita a prévia Custom como fase oficial da rodada', () => {

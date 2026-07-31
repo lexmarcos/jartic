@@ -211,6 +211,59 @@ describe('useGameModel', () => {
     });
   });
 
+  it('envia a escolha de cor uma única vez para a rodada atual', () => {
+    const choosingRound: PublicRound = {
+      ...round,
+      phase: 'choosing',
+      wordPattern: undefined,
+      wordLength: undefined,
+      hintCount: undefined,
+      roundValue: undefined,
+      endsAt: undefined,
+      choiceEndsAt: 10_000,
+    };
+    const connection = wrapperFor({
+      connection: 'open',
+      snapshot: snapshot({
+        room: {
+          ...snapshot().room,
+          settings: { ...snapshot().room.settings, gameMode: 'colors' },
+        },
+        you: {
+          id: 'p2',
+          nickname: 'Jhow',
+          isLeader: false,
+          isDrawer: true,
+          hasGuessed: false,
+        },
+        round: choosingRound,
+      }),
+      colorChoices: {
+        type: 'round.color_choices',
+        eventId: 'color-choices',
+        timestamp: 1,
+        roundId: 'r1',
+        choices: ['red', 'yellow'],
+        selectionEndsAt: 10_000,
+      },
+    });
+    const model = renderHook(() => useGameModel(), { wrapper: connection.Wrapper });
+
+    expect(model.result.current.colorChoices).toEqual(['red', 'yellow']);
+    act(() => {
+      model.result.current.handleChooseTargetColor(1);
+      model.result.current.handleChooseTargetColor(0);
+    });
+
+    expect(connection.value.send).toHaveBeenCalledTimes(1);
+    expect(connection.value.send).toHaveBeenCalledWith({
+      type: 'choose_target_color',
+      roundId: 'r1',
+      choiceIndex: 1,
+    });
+    expect(model.result.current.isSubmittingColorChoice).toBe(true);
+  });
+
   it('escolhe o prazo certo para o cronômetro em cada fase', () => {
     const drawing = renderHook(() => useGameModel(), {
       wrapper: wrapperFor({ snapshot: snapshot() }).Wrapper,

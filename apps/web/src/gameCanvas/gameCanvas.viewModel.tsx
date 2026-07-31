@@ -4,6 +4,10 @@ import { DRAW_TOOLS, PALETTE, type GameCanvasProps } from './gameCanvas.types';
 
 export function GameCanvasViewModel(props: GameCanvasProps) {
   const model = useGameCanvasModel(props);
+  const colorsTools =
+    props.gameMode === 'colors'
+      ? DRAW_TOOLS.filter((tool) => tool.value !== 'eyedropper')
+      : DRAW_TOOLS;
 
   return (
     <GameCanvasView
@@ -14,8 +18,12 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       roundPhase={props.roundPhase}
       drawerName={props.drawerName}
       drawerWord={props.drawerWord}
+      gameMode={props.gameMode}
       hintDisplay={props.hintDisplay}
       wordChoices={props.wordChoices}
+      colorChoices={props.colorChoices}
+      colorRound={props.colorRound}
+      isSubmittingColorChoice={props.isSubmittingColorChoice}
       canRequestHint={props.canRequestHint}
       hintsUsed={props.hintsUsed}
       maxHints={props.maxHints}
@@ -32,8 +40,10 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       opacity={model.opacity}
       canUndo={model.canUndo}
       canRedo={model.canRedo}
-      palette={PALETTE}
-      tools={DRAW_TOOLS}
+      palette={
+        props.gameMode === 'colors' && props.colorRound ? props.colorRound.palette : PALETTE
+      }
+      tools={colorsTools}
       onSelectTool={model.setTool}
       onSelectColor={model.setColor}
       onSelectWidth={model.setWidth}
@@ -42,6 +52,7 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       onRedo={model.handleRedo}
       onClear={model.handleClear}
       onChooseWord={props.onChooseWord}
+      onChooseTargetColor={props.onChooseTargetColor}
       onRequestHint={props.onRequestHint}
       onSubmitTopicVote={props.onSubmitTopicVote}
       onPointerDown={model.handlePointerDown}

@@ -70,6 +70,7 @@ export function LobbyView(props: LobbyViewProps) {
                 [
                   { value: 'classic', label: 'Clássico' },
                   { value: 'custom', label: 'Custom' },
+                  { value: 'colors', label: 'Cores' },
                 ] as const
               ).map((mode) => (
                 <label className="segmented__option" key={mode.value}>
@@ -89,9 +90,7 @@ export function LobbyView(props: LobbyViewProps) {
           <div className="lobby__settings">
             <div className="field">
               <label className="field__label" htmlFor="lobby-score-target">
-                {props.settings.gameMode === 'custom'
-                  ? 'Pontuação máxima'
-                  : 'Meta de pontos'}
+                {props.settings.gameMode === 'custom' ? 'Pontuação máxima' : 'Meta de pontos'}
               </label>
               <input
                 id="lobby-score-target"

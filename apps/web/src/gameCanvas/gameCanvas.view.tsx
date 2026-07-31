@@ -20,6 +20,7 @@ import {
 } from 'react-icons/fa6';
 
 import { Countdown } from '../shared/components/countdown';
+import { COLOR_PRESENTATION, colorLabel, colorToneLabel } from '../game/colors.catalog';
 import { MAX_WIDTH, MIN_WIDTH, type GameCanvasViewProps } from './gameCanvas.types';
 
 /** Preenchimento da trilha do slider, no mesmo padrão da tela de criar sala. */
@@ -69,8 +70,10 @@ function ToolGlyph({ tool }: { tool: GameCanvasViewProps['tool'] }) {
 
 export function GameCanvasView(props: GameCanvasViewProps) {
   const isRoundResult = Boolean(props.roundResult || props.topicVote);
+  const isColors = props.gameMode === 'colors';
   const resultWord = props.roundResult?.word ?? props.topicVote?.word ?? '';
   const resultHits = props.roundResult?.hits ?? props.topicVote?.hits ?? [];
+  const paletteColor = props.colorRound?.allowedDrawingColor ?? null;
 
   return (
     <div className="game-canvas-root">
@@ -94,37 +97,51 @@ export function GameCanvasView(props: GameCanvasViewProps) {
             ))}
           </div>
 
-          <div className="game-canvas__palette" role="group" aria-label="Cor do desenho">
-            {props.palette.map((paletteColor) => (
+          <div
+            className={`game-canvas__palette${
+              isColors ? ' game-canvas__palette--restricted' : ''
+            }`}
+            role="group"
+            aria-label={
+              paletteColor
+                ? `Cinco tons permitidos de ${colorLabel(paletteColor)}`
+                : 'Cor do desenho'
+            }
+          >
+            {props.palette.map((shade, index) => (
               <button
-                key={paletteColor}
+                key={shade}
                 type="button"
                 className={`game-canvas__swatch${
-                  props.color === paletteColor ? ' game-canvas__swatch--active' : ''
+                  props.color === shade ? ' game-canvas__swatch--active' : ''
                 }`}
-                style={{ background: paletteColor }}
-                aria-label={`Usar a cor ${paletteColor}`}
-                aria-pressed={props.color === paletteColor}
-                onClick={() => props.onSelectColor(paletteColor)}
+                style={{ background: shade }}
+                aria-label={
+                  paletteColor ? colorToneLabel(paletteColor, index) : `Usar a cor ${shade}`
+                }
+                aria-pressed={props.color === shade}
+                onClick={() => props.onSelectColor(shade)}
               />
             ))}
           </div>
 
-          <div className="game-canvas__color-row">
-            <span
-              className="game-canvas__color-current"
-              style={{ background: props.color, opacity: props.opacity }}
-              aria-hidden="true"
-            />
-            <label className="game-canvas__color-picker" title="Escolher outra cor">
-              <span className="visually-hidden">Escolher outra cor</span>
-              <input
-                type="color"
-                value={props.color}
-                onChange={(event) => props.onSelectColor(event.target.value)}
+          {!isColors ? (
+            <div className="game-canvas__color-row">
+              <span
+                className="game-canvas__color-current"
+                style={{ background: props.color, opacity: props.opacity }}
+                aria-hidden="true"
               />
-            </label>
-          </div>
+              <label className="game-canvas__color-picker" title="Escolher outra cor">
+                <span className="visually-hidden">Escolher outra cor</span>
+                <input
+                  type="color"
+                  value={props.color}
+                  onChange={(event) => props.onSelectColor(event.target.value)}
+                />
+              </label>
+            </div>
+          ) : null}
 
           <div className="game-canvas__sliders">
             <div className="game-canvas__slider-row">
@@ -148,25 +165,27 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               />
             </div>
 
-            <div className="game-canvas__slider-row">
-              <label className="game-canvas__slider-label" htmlFor="canvas-opacity">
-                Opacidade
-                <output htmlFor="canvas-opacity" aria-hidden="true">
-                  {Math.round(props.opacity * 100)}%
-                </output>
-              </label>
-              <input
-                id="canvas-opacity"
-                className="slider slider--compact"
-                type="range"
-                min={10}
-                max={100}
-                step={5}
-                value={Math.round(props.opacity * 100)}
-                style={sliderFill(props.opacity * 100, 10, 100)}
-                onChange={(event) => props.onSelectOpacity(Number(event.target.value) / 100)}
-              />
-            </div>
+            {!isColors ? (
+              <div className="game-canvas__slider-row">
+                <label className="game-canvas__slider-label" htmlFor="canvas-opacity">
+                  Opacidade
+                  <output htmlFor="canvas-opacity" aria-hidden="true">
+                    {Math.round(props.opacity * 100)}%
+                  </output>
+                </label>
+                <input
+                  id="canvas-opacity"
+                  className="slider slider--compact"
+                  type="range"
+                  min={10}
+                  max={100}
+                  step={5}
+                  value={Math.round(props.opacity * 100)}
+                  style={sliderFill(props.opacity * 100, 10, 100)}
+                  onChange={(event) => props.onSelectOpacity(Number(event.target.value) / 100)}
+                />
+              </div>
+            ) : null}
           </div>
 
           <div className="game-canvas__actions">
@@ -217,17 +236,19 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               ? 'Intervalo'
               : props.roundPhase === 'choosing'
                 ? props.isDrawer
-                  ? 'Escolha uma palavra'
+                  ? isColors
+                    ? 'Escolha a cor-alvo'
+                    : 'Escolha uma palavra'
                   : `${props.drawerName ?? 'O desenhista'} está escolhendo`
                 : props.roundPhase === 'starting'
                   ? props.isDrawer
                     ? 'Prepare-se para desenhar'
                     : `${props.drawerName ?? 'O desenhista'} vai desenhar`
-                : props.canDraw
-                  ? 'Você está desenhando!'
-                  : props.drawerName
-                    ? `${props.drawerName} está desenhando`
-                    : 'Aguardando a rodada'}
+                  : props.canDraw
+                    ? 'Você está desenhando!'
+                    : props.drawerName
+                      ? `${props.drawerName} está desenhando`
+                      : 'Aguardando a rodada'}
           </span>
         </h2>
 
@@ -245,7 +266,36 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               onPointerLeave={props.onPointerUp}
             />
 
-            {props.canDraw && props.drawerWord ? (
+            {props.canDraw && isColors && props.colorRound ? (
+              <div
+                className="game-canvas__color-brief"
+                aria-label={`Represente ${colorLabel(
+                  props.colorRound.selectedTargetColor,
+                )} usando somente tons de ${colorLabel(props.colorRound.allowedDrawingColor)}`}
+              >
+                <span className="game-canvas__color-brief-target">
+                  <small>Represente</small>
+                  <strong>{colorLabel(props.colorRound.selectedTargetColor)}</strong>
+                </span>
+                <span className="game-canvas__color-brief-arrow" aria-hidden="true">
+                  usando
+                </span>
+                <span className="game-canvas__color-brief-palette">
+                  <span
+                    className="game-canvas__color-dot"
+                    style={{
+                      background:
+                        COLOR_PRESENTATION[props.colorRound.allowedDrawingColor].preview,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <small>Somente tons de</small>
+                    <strong>{colorLabel(props.colorRound.allowedDrawingColor)}</strong>
+                  </span>
+                </span>
+              </div>
+            ) : props.canDraw && props.drawerWord ? (
               <div
                 className="game-canvas__word-peek"
                 aria-label={`Sua palavra: ${props.drawerWord}`}
@@ -268,7 +318,7 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               </div>
             ) : null}
 
-            {props.hintDisplay && !isRoundResult ? (
+            {props.hintDisplay && !isRoundResult && !isColors ? (
               <div
                 className={`game-canvas__hint${
                   props.canDraw ? ' game-canvas__hint--with-word' : ''
@@ -287,11 +337,36 @@ export function GameCanvasView(props: GameCanvasViewProps) {
                   <div
                     className="game-canvas__choice-card"
                     role="group"
-                    aria-label="Escolha uma palavra"
+                    aria-label={isColors ? 'Escolha a cor-alvo' : 'Escolha uma palavra'}
                   >
                     <span className="game-canvas__choice-kicker">Sua vez de desenhar</span>
-                    <h3>Escolha uma palavra</h3>
-                    {props.wordChoices ? (
+                    <h3>
+                      {isColors ? 'Qual cor você quer representar?' : 'Escolha uma palavra'}
+                    </h3>
+                    {isColors && props.colorChoices ? (
+                      <div className="game-canvas__color-choices">
+                        {props.colorChoices.map((choice, index) => (
+                          <button
+                            key={choice}
+                            type="button"
+                            className="game-canvas__color-choice"
+                            disabled={props.isSubmittingColorChoice}
+                            aria-label={`Representar ${colorLabel(choice)}`}
+                            onClick={() => props.onChooseTargetColor(index)}
+                          >
+                            <span
+                              className="game-canvas__color-choice-sample"
+                              style={{ background: COLOR_PRESENTATION[choice].preview }}
+                              aria-hidden="true"
+                            />
+                            <strong>{colorLabel(choice)}</strong>
+                            <span className="game-canvas__color-choice-mark" aria-hidden="true">
+                              Escolher
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : props.wordChoices ? (
                       <div className="game-canvas__choices">
                         {props.wordChoices.map((choice, index) => (
                           <button
@@ -307,7 +382,11 @@ export function GameCanvasView(props: GameCanvasViewProps) {
                     ) : (
                       <p role="status">Carregando suas opções...</p>
                     )}
-                    <small>Você tem 10 segundos.</small>
+                    <small>
+                      {props.isSubmittingColorChoice
+                        ? 'Confirmando sua escolha...'
+                        : 'Você tem 10 segundos.'}
+                    </small>
                   </div>
                 ) : (
                   <div
@@ -316,7 +395,11 @@ export function GameCanvasView(props: GameCanvasViewProps) {
                   >
                     <span className="game-canvas__choice-kicker">Próxima rodada</span>
                     <h3>{props.drawerName ?? 'O desenhista'} está escolhendo...</h3>
-                    <p>As opções são secretas. Prepare o palpite!</p>
+                    <p>
+                      {isColors
+                        ? 'As cores são secretas. Prepare o palpite!'
+                        : 'As opções são secretas. Prepare o palpite!'}
+                    </p>
                   </div>
                 )}
               </div>
@@ -355,14 +438,47 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               <div className="game-canvas__result" role="status" aria-live="polite">
                 <div className="game-canvas__result-card">
                   <span className="game-canvas__result-kicker">Intervalo</span>
-                  <span className="game-canvas__result-subtitle">A resposta era:</span>
+                  <span className="game-canvas__result-subtitle">
+                    {props.roundResult?.targetColor ? 'A cor era:' : 'A resposta era:'}
+                  </span>
                   <strong className="game-canvas__result-word">{resultWord}</strong>
+                  {props.roundResult?.targetColor && props.roundResult.allowedDrawingColor ? (
+                    <div
+                      className="game-canvas__color-result"
+                      aria-label={`Cor representada: ${colorLabel(
+                        props.roundResult.targetColor,
+                      )}. Cor usada no desenho: ${colorLabel(
+                        props.roundResult.allowedDrawingColor,
+                      )}.`}
+                    >
+                      <span>
+                        <i
+                          style={{
+                            background:
+                              COLOR_PRESENTATION[props.roundResult.targetColor].preview,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <small>Cor representada</small>
+                        <strong>{colorLabel(props.roundResult.targetColor)}</strong>
+                      </span>
+                      <span>
+                        <i
+                          style={{
+                            background:
+                              COLOR_PRESENTATION[props.roundResult.allowedDrawingColor].preview,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <small>Paleta usada</small>
+                        <strong>{colorLabel(props.roundResult.allowedDrawingColor)}</strong>
+                      </span>
+                    </div>
+                  ) : null}
                   <span className="game-canvas__result-summary">
                     {resultHits.length > 0
                       ? `${resultHits.length} ${
-                          resultHits.length === 1
-                            ? 'jogador acertou'
-                            : 'jogadores acertaram'
+                          resultHits.length === 1 ? 'jogador acertou' : 'jogadores acertaram'
                         }`
                       : 'Ninguém acertou desta vez'}
                   </span>

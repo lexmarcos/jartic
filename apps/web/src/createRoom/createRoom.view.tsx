@@ -139,6 +139,11 @@ export function CreateRoomView(props: CreateRoomViewProps) {
                     label: 'Custom',
                     description: 'Cada pessoa cadastra as próprias palavras.',
                   },
+                  {
+                    value: 'colors',
+                    label: 'Cores',
+                    description: 'Represente uma cor usando outra paleta.',
+                  },
                 ] as const
               ).map((option) => (
                 <label className="segmented__option" key={option.value}>
@@ -156,7 +161,9 @@ export function CreateRoomView(props: CreateRoomViewProps) {
             <p className="field__hint create-room__mode-hint">
               {props.form.gameMode === 'classic'
                 ? 'A IA prepara duas opções secretas por rodada.'
-                : 'Cada pessoa cadastra e desenha somente as próprias palavras.'}
+                : props.form.gameMode === 'custom'
+                  ? 'Cada pessoa cadastra e desenha somente as próprias palavras.'
+                  : 'Escolha uma cor-alvo e represente-a usando cinco tons de outra cor.'}
             </p>
           </fieldset>
 

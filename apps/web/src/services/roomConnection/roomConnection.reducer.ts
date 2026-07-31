@@ -11,6 +11,8 @@ export const initialRoomState: RoomState = {
   secretWord: null,
   maxHints: 0,
   wordChoices: null,
+  colorChoices: null,
+  colorPalette: null,
   notice: null,
   guessFeedback: null,
   roundResult: null,
@@ -108,10 +110,17 @@ function applyEvent(
           snapshot.you.isDrawer && sameRound && snapshot.round?.phase === 'choosing'
             ? state.wordChoices
             : null,
+        colorChoices:
+          snapshot.you.isDrawer && sameRound && snapshot.round?.phase === 'choosing'
+            ? state.colorChoices
+            : null,
+        colorPalette:
+          snapshot.you.isDrawer && sameRound && snapshot.round?.phase === 'drawing'
+            ? state.colorPalette
+            : null,
         roundResult: keepRoundResult,
         gameResult: keepGameResult,
-        topicVoteResult:
-          snapshot.room.status === 'topicVote' ? state.topicVoteResult : null,
+        topicVoteResult: snapshot.room.status === 'topicVote' ? state.topicVoteResult : null,
         serverOffsetMs: snapshot.serverTime - Date.now(),
       };
     }
@@ -148,7 +157,14 @@ function applyEvent(
 
     case 'game.started':
       return withSnapshot(
-        { ...state, gameResult: null, roundResult: null, topicVoteResult: null },
+        {
+          ...state,
+          gameResult: null,
+          roundResult: null,
+          topicVoteResult: null,
+          colorChoices: null,
+          colorPalette: null,
+        },
         (snapshot) => ({
           ...snapshot,
           wordSubmission: undefined,
@@ -211,6 +227,14 @@ function applyEvent(
             isCurrentDrawer && sameRound && event.round.phase === 'choosing'
               ? state.wordChoices
               : null,
+          colorChoices:
+            isCurrentDrawer && sameRound && event.round.phase === 'choosing'
+              ? state.colorChoices
+              : null,
+          colorPalette:
+            isCurrentDrawer && sameRound && event.round.phase === 'drawing'
+              ? state.colorPalette
+              : null,
         },
         (snapshot) => ({
           ...snapshot,
@@ -241,14 +265,38 @@ function applyEvent(
       ) {
         return state;
       }
-      return { ...state, wordChoices: event };
+      return { ...state, wordChoices: event, colorChoices: null, colorPalette: null };
+
+    case 'round.color_choices':
+      if (
+        !state.snapshot?.you.isDrawer ||
+        state.snapshot.round?.id !== event.roundId ||
+        state.snapshot.round.phase !== 'choosing'
+      ) {
+        return state;
+      }
+      return { ...state, colorChoices: event, wordChoices: null, colorPalette: null };
+
+    case 'round.color_palette':
+      if (
+        !state.snapshot?.you.isDrawer ||
+        state.snapshot.round?.id !== event.roundId ||
+        state.snapshot.round.phase !== 'drawing'
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        colorPalette: event,
+        colorChoices: null,
+        wordChoices: null,
+      };
 
     case 'round.secret_word':
       if (
         !state.snapshot?.you.isDrawer ||
         state.snapshot.round?.id !== event.roundId ||
-        (state.snapshot.round.phase !== 'starting' &&
-          state.snapshot.round.phase !== 'drawing')
+        (state.snapshot.round.phase !== 'starting' && state.snapshot.round.phase !== 'drawing')
       ) {
         return state;
       }
@@ -257,6 +305,8 @@ function applyEvent(
         secretWord: event.word,
         maxHints: event.maxHints,
         wordChoices: null,
+        colorChoices: null,
+        colorPalette: null,
       };
 
     case 'round.hint':
@@ -279,8 +329,10 @@ function applyEvent(
       return withSnapshot(
         {
           ...state,
-          notice: `${event.drawerName} perdeu a vez por não escolher a palavra a tempo.`,
+          notice: `${event.drawerName} perdeu a vez antes de iniciar o desenho.`,
           wordChoices: null,
+          colorChoices: null,
+          colorPalette: null,
           secretWord: null,
           maxHints: 0,
           serverOffsetMs: event.serverTime - Date.now(),
@@ -331,6 +383,8 @@ function applyEvent(
           secretWord: null,
           maxHints: 0,
           wordChoices: null,
+          colorChoices: null,
+          colorPalette: null,
           serverOffsetMs: event.serverTime - Date.now(),
         },
         (snapshot) => ({
@@ -340,8 +394,7 @@ function applyEvent(
           scoreboard: event.scoreboard,
           room: {
             ...snapshot.room,
-            status:
-              snapshot.room.settings.gameMode === 'custom' ? 'topicVote' : 'roundResults',
+            status: snapshot.room.settings.gameMode === 'custom' ? 'topicVote' : 'roundResults',
             statusLabel:
               snapshot.room.settings.gameMode === 'custom'
                 ? 'Votação da rodada'
@@ -405,6 +458,8 @@ function applyEvent(
           secretWord: null,
           maxHints: 0,
           wordChoices: null,
+          colorChoices: null,
+          colorPalette: null,
           serverOffsetMs: event.serverTime - Date.now(),
         },
         (snapshot) => ({

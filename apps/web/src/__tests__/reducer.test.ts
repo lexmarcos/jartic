@@ -418,6 +418,120 @@ describe('roomReducer', () => {
     expect(asGuesser.wordChoices).toBeNull();
   });
 
+  it('mantém opções e paleta de Cores somente no estado privado do desenhista', () => {
+    const colorsRoom = {
+      ...snapshot().room,
+      status: 'playing' as const,
+      settings: { ...snapshot().room.settings, gameMode: 'colors' as const },
+    };
+    const choosingRound = {
+      ...round,
+      phase: 'choosing' as const,
+      wordPattern: undefined,
+      wordLength: undefined,
+      endsAt: undefined,
+      choiceEndsAt: 10_000,
+    };
+    const drawerSnapshot = snapshot({
+      room: colorsRoom,
+      you: {
+        id: 'p2',
+        nickname: 'Jhow',
+        isLeader: false,
+        isDrawer: true,
+        hasGuessed: false,
+      },
+      round: choosingRound,
+    });
+    const choosing = apply(
+      initialRoomState,
+      {
+        type: 'room.snapshot',
+        eventId: 'colors-snapshot',
+        timestamp: 1,
+        snapshot: drawerSnapshot,
+      },
+      {
+        type: 'round.color_choices',
+        eventId: 'colors-choices',
+        timestamp: 2,
+        roundId: 'r1',
+        choices: ['red', 'yellow'],
+        selectionEndsAt: 10_000,
+      },
+    );
+    expect(choosing.colorChoices?.choices).toEqual(['red', 'yellow']);
+    expect(choosing.colorPalette).toBeNull();
+
+    const drawing = apply(
+      choosing,
+      {
+        type: 'round.started',
+        eventId: 'colors-started',
+        timestamp: 3,
+        serverTime: 3,
+        round: {
+          ...round,
+          wordPattern: undefined,
+          wordLength: undefined,
+        },
+        players: [],
+      },
+      {
+        type: 'round.color_palette',
+        eventId: 'colors-palette',
+        timestamp: 4,
+        roundId: 'r1',
+        selectedTargetColor: 'red',
+        allowedDrawingColor: 'purple',
+        palette: ['#E9D5FF', '#C084FC', '#A855F7', '#7E22CE', '#581C87'],
+        autoSelected: false,
+      },
+    );
+    expect(drawing.colorChoices).toBeNull();
+    expect(drawing.colorPalette?.selectedTargetColor).toBe('red');
+
+    const ended = apply(drawing, {
+      type: 'round.ended',
+      eventId: 'colors-ended',
+      timestamp: 5,
+      roundId: 'r1',
+      reason: 'timeUp',
+      word: 'Vermelho',
+      drawerId: 'p2',
+      drawerName: 'Jhow',
+      drawerPoints: 0,
+      hits: [],
+      scoreboard: [],
+      nextPhaseEndsAt: 9_000,
+      serverTime: 5,
+      targetColor: 'red',
+      allowedDrawingColor: 'purple',
+    });
+    expect(ended.colorChoices).toBeNull();
+    expect(ended.colorPalette).toBeNull();
+    expect(ended.roundResult?.targetColor).toBe('red');
+
+    const guesser = apply(
+      initialRoomState,
+      {
+        type: 'room.snapshot',
+        eventId: 'colors-guesser-snapshot',
+        timestamp: 1,
+        snapshot: snapshot({ room: colorsRoom, round: choosingRound }),
+      },
+      {
+        type: 'round.color_choices',
+        eventId: 'colors-guesser-options',
+        timestamp: 2,
+        roundId: 'r1',
+        choices: ['red', 'yellow'],
+        selectionEndsAt: 10_000,
+      },
+    );
+    expect(guesser.colorChoices).toBeNull();
+  });
+
   it('guarda a palavra privada durante a prévia Custom', () => {
     const previewRound = {
       ...round,

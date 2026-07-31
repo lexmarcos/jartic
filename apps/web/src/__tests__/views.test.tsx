@@ -110,10 +110,11 @@ describe('CreateRoomView', () => {
     onCancel: vi.fn(),
   };
 
-  it('oferece Clássico e Custom e revela as configurações Custom', () => {
+  it('oferece Clássico, Custom e Cores e revela só as configurações Custom', () => {
     const { rerender } = renderWithRouter(<CreateRoomView {...createProps} />);
     expect(screen.getByRole('radio', { name: 'Clássico' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Custom' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Cores' })).not.toBeChecked();
     expect(
       screen.queryByRole('slider', { name: 'Máximo de palavras por jogador' }),
     ).not.toBeInTheDocument();
@@ -133,6 +134,20 @@ describe('CreateRoomView', () => {
     expect(
       screen.getByRole('slider', { name: 'Pontuação máxima da partida' }),
     ).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <CreateRoomView
+          {...createProps}
+          form={{ ...defaultCreateRoomForm, gameMode: 'colors' }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('radio', { name: 'Cores' })).toBeChecked();
+    expect(
+      screen.queryByRole('slider', { name: 'Máximo de palavras por jogador' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/cinco tons de outra cor/i)).toBeInTheDocument();
   });
 });
 
@@ -312,10 +327,14 @@ describe('controles do quadro', () => {
     canvasRef: createRef<HTMLCanvasElement>(),
     drawerName: 'Jhow',
     drawerWord: 'Tucano',
+    gameMode: 'classic' as const,
     isDrawer: false,
     roundPhase: 'drawing' as const,
     hintDisplay: null,
     wordChoices: null,
+    colorChoices: null,
+    colorRound: null,
+    isSubmittingColorChoice: false,
     canRequestHint: false,
     hintsUsed: 0,
     maxHints: 3,
@@ -342,6 +361,7 @@ describe('controles do quadro', () => {
     onRedo: vi.fn(),
     onClear: vi.fn(),
     onChooseWord: vi.fn(),
+    onChooseTargetColor: vi.fn(),
     onRequestHint: vi.fn(),
     onSubmitTopicVote: vi.fn(),
     onPointerDown: vi.fn(),
@@ -405,6 +425,69 @@ describe('controles do quadro', () => {
     );
     expect(screen.getByRole('status')).toHaveTextContent('Jhow está escolhendo');
     expect(screen.queryByRole('button', { name: 'Tucano' })).not.toBeInTheDocument();
+  });
+
+  it('mostra as opções de cor com nome, amostra e escolha por botão', async () => {
+    const onChooseTargetColor = vi.fn();
+    render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        isDrawer
+        gameMode="colors"
+        roundPhase="choosing"
+        wordChoices={null}
+        colorChoices={['red', 'yellow']}
+        onChooseTargetColor={onChooseTargetColor}
+      />,
+    );
+
+    expect(screen.getByText('Qual cor você quer representar?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Representar Vermelho' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Representar Amarelo' })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Representar Amarelo' }));
+    expect(onChooseTargetColor).toHaveBeenCalledWith(1);
+  });
+
+  it('restringe o modo Cores aos cinco tons e remove seletores livres', () => {
+    const palette: [string, string, string, string, string] = [
+      '#E9D5FF',
+      '#C084FC',
+      '#A855F7',
+      '#7E22CE',
+      '#581C87',
+    ];
+    render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw
+        isDrawer
+        gameMode="colors"
+        drawerWord={null}
+        colorRound={{
+          type: 'round.color_palette',
+          eventId: 'palette',
+          timestamp: 1,
+          roundId: 'r1',
+          selectedTargetColor: 'red',
+          allowedDrawingColor: 'purple',
+          palette,
+          autoSelected: false,
+        }}
+        palette={palette}
+        color="#A855F7"
+        tools={DRAW_TOOLS.filter((tool) => tool.value !== 'eyedropper')}
+      />,
+    );
+
+    expect(
+      screen.getByLabelText('Represente Vermelho usando somente tons de Roxo'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Roxo — tom/ })).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: 'Conta-gotas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: /Opacidade/ })).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="color"]')).not.toBeInTheDocument();
   });
 
   it('revela a palavra ao desenhista antes de liberar o quadro no Custom', () => {
@@ -480,6 +563,38 @@ describe('controles do quadro', () => {
     );
 
     expect(screen.getByRole('status')).toHaveTextContent('A resposta era:robô');
+  });
+
+  it('revela a cor-alvo e a paleta usada no fim da rodada', () => {
+    render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        gameMode="colors"
+        roundResult={{
+          type: 'round.ended',
+          eventId: 'colors-result',
+          timestamp: 1,
+          roundId: 'round-1',
+          reason: 'timeUp',
+          word: 'Vermelho',
+          drawerId: 'p1',
+          drawerName: 'Jhow',
+          drawerPoints: 0,
+          hits: [],
+          scoreboard: [],
+          nextPhaseEndsAt: 10,
+          serverTime: 1,
+          targetColor: 'red',
+          allowedDrawingColor: 'purple',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('A cor era:Vermelho');
+    expect(
+      screen.getByLabelText('Cor representada: Vermelho. Cor usada no desenho: Roxo.'),
+    ).toBeInTheDocument();
   });
 
   it('abre a votação Custom e impede uma segunda resposta local', async () => {

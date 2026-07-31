@@ -3,6 +3,8 @@ import type { RefObject } from 'react';
 import type {
   ClientEvent,
   DrawTool,
+  GameColor,
+  GameMode,
   RoundPhase,
   ServerEventOf,
   Stroke,
@@ -17,8 +19,12 @@ export type GameCanvasProps = {
   roundPhase: RoundPhase | null;
   drawerName: string | null;
   drawerWord: string | null;
+  gameMode: GameMode;
   hintDisplay: string | null;
   wordChoices: readonly [string, string] | null;
+  colorChoices: readonly [GameColor, GameColor] | null;
+  colorRound: ServerEventOf<'round.color_palette'> | null;
+  isSubmittingColorChoice: boolean;
   canRequestHint: boolean;
   hintsUsed: number;
   maxHints: number;
@@ -32,6 +38,7 @@ export type GameCanvasProps = {
   send: (event: ClientEvent) => void;
   subscribeToDrawing: (listener: DrawingListener) => () => void;
   onChooseWord: (choiceIndex: number) => void;
+  onChooseTargetColor: (choiceIndex: number) => void;
   onRequestHint: () => void;
   onSubmitTopicVote: () => void;
 };
@@ -107,8 +114,12 @@ export type GameCanvasViewProps = {
   roundPhase: RoundPhase | null;
   drawerName: string | null;
   drawerWord: string | null;
+  gameMode: GameMode;
   hintDisplay: string | null;
   wordChoices: readonly [string, string] | null;
+  colorChoices: readonly [GameColor, GameColor] | null;
+  colorRound: ServerEventOf<'round.color_palette'> | null;
+  isSubmittingColorChoice: boolean;
   canRequestHint: boolean;
   hintsUsed: number;
   maxHints: number;
@@ -126,7 +137,7 @@ export type GameCanvasViewProps = {
   canUndo: boolean;
   canRedo: boolean;
   palette: readonly string[];
-  tools: typeof DRAW_TOOLS;
+  tools: readonly (typeof DRAW_TOOLS)[number][];
   onSelectTool: (tool: CanvasTool) => void;
   onSelectColor: (color: string) => void;
   onSelectWidth: (width: number) => void;
@@ -135,6 +146,7 @@ export type GameCanvasViewProps = {
   onRedo: () => void;
   onClear: () => void;
   onChooseWord: (choiceIndex: number) => void;
+  onChooseTargetColor: (choiceIndex: number) => void;
   onRequestHint: () => void;
   onSubmitTopicVote: () => void;
   onPointerDown: (event: React.PointerEvent<HTMLCanvasElement>) => void;

@@ -83,8 +83,23 @@ export const scoreEntrySchema = z.object({
 });
 export type ScoreEntry = z.infer<typeof scoreEntrySchema>;
 
-export const gameModeSchema = z.enum(['classic', 'custom']);
+export const gameModeSchema = z.enum(['classic', 'custom', 'colors']);
 export type GameMode = z.infer<typeof gameModeSchema>;
+
+export const gameColorSchema = z.enum([
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+  'brown',
+  'black',
+  'white',
+  'gray',
+]);
+export type GameColor = z.infer<typeof gameColorSchema>;
 
 export const customGameSettingsSchema = z.object({
   maxWordsPerPlayer: z.number(),
@@ -92,11 +107,7 @@ export const customGameSettingsSchema = z.object({
 });
 export type CustomGameSettings = z.infer<typeof customGameSettingsSchema>;
 
-export const playerPreparationStatusSchema = z.enum([
-  'choosingWords',
-  'ready',
-  'disconnected',
-]);
+export const playerPreparationStatusSchema = z.enum(['choosingWords', 'ready', 'disconnected']);
 export type PlayerPreparationStatus = z.infer<typeof playerPreparationStatusSchema>;
 
 export const playerPreparationSchema = z.object({
@@ -331,6 +342,22 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     ...envelope,
+    type: z.literal('round.color_choices'),
+    roundId: z.string(),
+    choices: z.tuple([gameColorSchema, gameColorSchema]),
+    selectionEndsAt: z.number(),
+  }),
+  z.object({
+    ...envelope,
+    type: z.literal('round.color_palette'),
+    roundId: z.string(),
+    selectedTargetColor: gameColorSchema,
+    allowedDrawingColor: gameColorSchema,
+    palette: z.tuple([z.string(), z.string(), z.string(), z.string(), z.string()]),
+    autoSelected: z.boolean(),
+  }),
+  z.object({
+    ...envelope,
     type: z.literal('round.secret_word'),
     roundId: z.string(),
     word: z.string(),
@@ -398,6 +425,8 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     scoreboard: z.array(scoreEntrySchema),
     nextPhaseEndsAt: z.number(),
     serverTime: z.number(),
+    targetColor: gameColorSchema.optional(),
+    allowedDrawingColor: gameColorSchema.optional(),
   }),
   z.object({
     ...envelope,
@@ -442,6 +471,7 @@ export type ClientEvent =
   | { type: 'start_game' }
   | { type: 'submit_guess'; text: string }
   | { type: 'choose_word'; roundId: string; choiceIndex: number }
+  | { type: 'choose_target_color'; roundId: string; choiceIndex: number }
   | { type: 'request_hint'; roundId: string }
   | { type: 'submit_custom_words'; words: string[] }
   | { type: 'set_preparation_ready'; words: string[] }

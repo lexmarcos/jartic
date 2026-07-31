@@ -85,6 +85,8 @@ export function useGameCanvasModel(props: GameCanvasProps) {
   const [opacity, setOpacity] = useState(1);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const restrictedPalette =
+    props.gameMode === 'colors' ? (props.colorRound?.palette ?? null) : null;
 
   const toolRef = useRef(tool);
   const colorRef = useRef(color);
@@ -103,6 +105,26 @@ export function useGameCanvasModel(props: GameCanvasProps) {
       return next;
     });
   }, []);
+
+  const handleSelectColor = useCallback(
+    (next: string) => {
+      if (
+        restrictedPalette &&
+        !restrictedPalette.some((shade) => shade.toLowerCase() === next.toLowerCase())
+      ) {
+        return;
+      }
+      setColor(next);
+    },
+    [restrictedPalette],
+  );
+
+  useEffect(() => {
+    if (!restrictedPalette) return;
+    setColor(restrictedPalette[2]);
+    setOpacity(1);
+    setTool((current) => (current === 'eyedropper' ? 'pen' : current));
+  }, [restrictedPalette]);
 
   // ------------------------------------------------------------- desenho
 
@@ -665,7 +687,7 @@ export function useGameCanvasModel(props: GameCanvasProps) {
     canUndo,
     canRedo,
     setTool: handleSelectTool,
-    setColor,
+    setColor: handleSelectColor,
     setWidth,
     setOpacity,
     handleUndo,

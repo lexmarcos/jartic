@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
 import { nicknameSchema } from '../home/home.schema';
+import type { GameMode } from '../services/protocol/events';
 
 export const createRoomSchema = z.object({
   nickname: nicknameSchema,
-  gameMode: z.enum(['classic', 'custom']),
+  gameMode: z.enum(['classic', 'custom', 'colors']),
   theme: z
     .string()
     .trim()
@@ -38,7 +39,7 @@ export const createRoomSchema = z.object({
 export type CreateRoomForm = z.infer<typeof createRoomSchema>;
 export type CreateRoomFormInput = {
   nickname: string;
-  gameMode: 'classic' | 'custom';
+  gameMode: GameMode;
   theme: string;
   maxPlayers: number;
   scoreTarget: number;

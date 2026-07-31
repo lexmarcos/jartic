@@ -1,6 +1,8 @@
 import type {
   ChatMessage,
   ClientEvent,
+  GameColor,
+  GameMode,
   GuessOutcome,
   PublicPlayer,
   PublicRound,
@@ -20,6 +22,10 @@ export type GameViewProps = {
   wordDisplay: string;
   hintDisplay: string | null;
   wordChoices: readonly [string, string] | null;
+  colorChoices: readonly [GameColor, GameColor] | null;
+  colorRound: ServerEventOf<'round.color_palette'> | null;
+  isSubmittingColorChoice: boolean;
+  gameMode: GameMode;
   canRequestHint: boolean;
   hintsUsed: number;
   maxHints: number;
@@ -43,6 +49,7 @@ export type GameViewProps = {
   subscribeToDrawing: (listener: DrawingListener) => () => void;
   onSendMessage: (text: string) => void;
   onChooseWord: (choiceIndex: number) => void;
+  onChooseTargetColor: (choiceIndex: number) => void;
   onRequestHint: () => void;
   onSubmitTopicVote: () => void;
   onToggleMusic: () => void;

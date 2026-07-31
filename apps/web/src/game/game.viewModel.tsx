@@ -20,6 +20,10 @@ export function GameViewModel() {
       wordDisplay={model.wordDisplay}
       hintDisplay={model.hintDisplay}
       wordChoices={model.wordChoices}
+      colorChoices={model.colorChoices}
+      colorRound={model.colorRound}
+      isSubmittingColorChoice={model.isSubmittingColorChoice}
+      gameMode={model.gameMode}
       canRequestHint={model.canRequestHint}
       hintsUsed={model.hintsUsed}
       maxHints={model.maxHints}
@@ -43,6 +47,7 @@ export function GameViewModel() {
       subscribeToDrawing={model.connection.subscribeToDrawing}
       onSendMessage={model.handleSendMessage}
       onChooseWord={model.handleChooseWord}
+      onChooseTargetColor={model.handleChooseTargetColor}
       onRequestHint={model.handleRequestHint}
       onSubmitTopicVote={model.handleSubmitTopicVote}
       onToggleMusic={music.toggleMusic}
