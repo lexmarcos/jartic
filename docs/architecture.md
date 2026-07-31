@@ -32,7 +32,7 @@ temporary data that would justify the complexity.
 Instead of one task per room (or per deadline), there is **a single ticker
 running every 250 ms** (`rooms/cleanup.rs`) that walks every room and applies:
 
-- the end of the 10 s to choose a word;
+- the end of the 10 s to choose a word or target color;
 - the end of the round timer;
 - the end of the results screen;
 - restocking the word pool when fewer than 8 words are left;
@@ -79,13 +79,14 @@ lock.
 ```
 
 `Playing` has three internal sub-phases: `Choosing` (10 s, two private options
-in Classic), `Starting` (10 s, private assigned-word preview in Custom) and
-`Drawing`. The drawing timer starts only after the setup phase ends. If the
-Classic drawer doesn't answer, both options stay consumed and the rotation
-moves on.
+in Classic or Colors), `Starting` (10 s, private assigned-word preview in
+Custom) and `Drawing`. The drawing timer starts only after the setup phase
+ends. If the Classic drawer doesn't answer, both options stay consumed and the
+rotation moves on. Colors instead selects one of its options automatically.
 
-This is the **Classic** strategy. A room stores `gameMode: classic | custom`,
-and the mode boundary delegates only the steps that really differ:
+This is the **Classic** strategy. A room stores
+`gameMode: classic | custom | colors`, and the mode boundary delegates only the
+steps that really differ:
 
 ```
 Custom:
@@ -105,6 +106,20 @@ Waiting ──start_game──▶ WordSubmission (60 s, server clock)
                GameResults               Playing
 ```
 
+```
+Colors:
+Waiting ──start_game──▶ Playing / Choosing (two private target colors, 10 s)
+                                  │ manual choice or server auto-choice
+                                  ▼
+                            Playing / Drawing
+                        (private target + five-shade palette)
+                                  │ time, everyone guessed or score target
+                                  ▼
+                             RoundResults
+                                  │
+                         next drawer or GameResults
+```
+
 Custom words live only in the in-memory `CustomGameState`. Each player's list
 is validated and shuffled once when preparation closes. Public snapshots expose
 only preparation status/counts; the owner's draft is included only in that
@@ -115,6 +130,18 @@ The topic vote owns a per-round score transaction. If a majority reports the
 drawing, the server removes only the drawer points from that round and then
 applies the additional 10-point penalty. The target score is checked only after
 this correction.
+
+Colors owns only the parts that differ from a word round:
+
+- a closed server-side catalog of color ids, Portuguese labels, accepted
+  guesses, five deterministic shades and forbidden visual pairings;
+- a private `ActiveColorsRound` attached to the shared `ActiveRound`;
+- a per-match in-memory history of selected target/palette combinations;
+- exact server validation of every stroke color before it is stored or
+  rebroadcast.
+
+Rotation, drawing deadlines, guess ordering, scoring, disconnections, round
+results and the podium still use the same state-machine functions as Classic.
 
 Extra exits to `Finished`: empty room, idle room (`ROOM_IDLE_TIMEOUT_MINUTES`)
 and the leader's `finish_room`.
@@ -136,6 +163,13 @@ The options live in `ActiveRound.word_choices` and only go out through
 `round.word_choices`, which is also private. Both enter the history of used
 words as soon as they are offered. A rematch with the same theme preserves that
 history; changing the theme resets it.
+
+In Colors, the two target options and the allowed drawing color live only in
+`ActiveColorsRound`. The options leave the server through
+`round.color_choices`, sent only to the drawer. Once the choice is locked, the
+target and five-shade palette leave through `round.color_palette`, also private.
+Public snapshots contain neither structure. The selected target and used
+palette are revealed only by `round.ended`.
 
 ## AI abstraction
 
@@ -196,5 +230,7 @@ with Zod. Two important decisions:
 | Drawer disappears mid-round | grace period; if they don't come back, the round ends and the game moves on |
 | Leader disappears | grace period and then succession to the longest-connected player |
 | Custom word leak | personalized preparation snapshot + private current-word event; future queues are never serialized |
+| Colors answer leak | private color events, no color state in snapshots, and public reveal only after `round.ended` |
+| Modified client draws with another color | exact membership check against the server palette before storing or broadcasting a stroke |
 | Winner decided before a report | Custom defers the definitive target check until the topic vote is finalized |
 | Many simultaneous rooms | the ticker is O(rooms) every 250 ms; past a few thousand it's worth partitioning |

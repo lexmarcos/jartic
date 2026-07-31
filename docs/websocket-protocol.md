@@ -52,6 +52,7 @@ the absolute final instant (`choiceEndsAt`, `endsAt`, `phaseEndsAt`,
 | `submit_topic_vote` | `roundId`, `report` | anyone eligible | Reports the current drawing once; no submission means no report |
 | `submit_guess` | `text` | anyone | Guess during the round |
 | `choose_word` | `roundId`, `choiceIndex` | **drawer** | Picks one of the two private options |
+| `choose_target_color` | `roundId`, `choiceIndex` | **drawer in Colors** | Locks one of the two private target colors |
 | `request_hint` | `roundId` | **drawer** | Gives a manual hint before the first correct guess |
 | `chat_message` | `text` | anyone | Chat message |
 | `draw.stroke` | `strokeId`, `color`, `width`, `tool`, `points[]` | **drawer** | Batch of stroke points |
@@ -85,6 +86,7 @@ player's situation.
 | Custom preparation | 60 s |
 | Topic vote | 8 s |
 | Word choice | 10 s |
+| Colors target choice | 10 s; the server picks automatically at the deadline |
 | Custom word preview | 10 s |
 | Hints | `min(9, 1 + floor((letters - 1) / 2))` |
 | Width | 1 to 72 |
@@ -126,10 +128,12 @@ Events with an unknown `type` or an invalid payload are dropped silently (with a
 | `word_submission.updated` | Public player statuses/counts, never the words |
 | `round.started` | `round`, `players`, `serverTime` |
 | `round.word_choices` | `roundId`, `choices[2]`, `choiceEndsAt` — **drawer only** |
+| `round.color_choices` | `roundId`, `choices[2]`, `selectionEndsAt` — **drawer only** |
+| `round.color_palette` | Selected target, allowed color and exactly five shades — **drawer only, after selection** |
 | `round.secret_word` | `roundId`, `word`, `maxHints` — **drawer only** |
 | `round.hint` | `roundId`, `hintNumber`, `revealed`, `wordLength?`, `wordPattern?`, `roundValue` |
 | `round.skipped` | `roundId`, `drawerId`, `drawerName`, `serverTime` |
-| `round.ended` | `word`, `drawerId`, `drawerName`, `drawerPoints`, `hits[]`, `scoreboard`, `nextPhaseEndsAt` |
+| `round.ended` | Answer, drawer points, hits, scoreboard and deadline; Colors also reveals `targetColor` and `allowedDrawingColor` |
 | `topic_vote.started` | Current round, counts, majority and deadline |
 | `topic_vote.updated` | Authoritative response/report counts |
 | `topic_vote.finished` | Approved/rejected result |
@@ -142,7 +146,9 @@ Events with an unknown `type` or an invalid payload are dropped silently (with a
 > and again when entering `drawing`. Both events carry the same `round.id`.
 > In Custom it is also emitted twice: first in `starting`, while only the
 > drawer receives `round.secret_word`, and again when the 10-second preview
-> ends and the board enters `drawing`.
+> ends and the board enters `drawing`. In Colors, the first event exposes no
+> color metadata; the second is followed by a private `round.color_palette`
+> event sent only to the drawer.
 
 `PublicRound` omits `wordLength` and `wordPattern` until a hint reveals them.
 During `choosing` and `starting` it exposes only `choiceEndsAt`; during
@@ -169,6 +175,10 @@ round and applies `-10`. If no one then reaches the target, the queue continues.
 When every submitted word is exhausted, every player tied for the highest score
 appears in `winnerIds`.
 
+Colors also uses exactly the same credits and target-score winner flow as
+Classic. Its normalized answer is checked against the explicit synonyms in the
+server catalog; no AI or semantic similarity participates in guesses.
+
 ### Drawing
 
 | `type` | Content |
@@ -180,6 +190,11 @@ appears in `winnerIds`.
 Rebroadcast to everyone **except** the author (who already drew locally). Anyone
 who reconnects mid-round receives every stroke in `room.snapshot.strokes`; the
 snapshot is discarded at the end of the round.
+
+In Colors, `draw.stroke.color` must match one of the five server-defined shades
+exactly. Alpha variants, custom hex values and colors from any other palette are
+rejected before the stroke is stored or rebroadcast. The same drawer, phase and
+rate/budget checks used by Classic still apply.
 
 ### Chat and guesses
 
