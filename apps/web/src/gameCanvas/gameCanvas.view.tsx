@@ -19,6 +19,7 @@ import {
   FaTrashCan,
 } from 'react-icons/fa6';
 
+import { BrushLoop } from '../shared/components/brushLoop';
 import { Countdown } from '../shared/components/countdown';
 import { COLOR_PRESENTATION, colorLabel, colorToneLabel } from '../game/colors.catalog';
 import { MAX_WIDTH, MIN_WIDTH, type GameCanvasViewProps } from './gameCanvas.types';
@@ -340,6 +341,7 @@ export function GameCanvasView(props: GameCanvasViewProps) {
                     aria-label={isColors ? 'Escolha a cor-alvo' : 'Escolha uma palavra'}
                   >
                     <span className="game-canvas__choice-kicker">Sua vez de desenhar</span>
+                    <BrushLoop className="game-canvas__choice-art" />
                     <h3>
                       {isColors ? 'Qual cor você quer representar?' : 'Escolha uma palavra'}
                     </h3>
@@ -414,6 +416,7 @@ export function GameCanvasView(props: GameCanvasViewProps) {
                     aria-live="polite"
                   >
                     <span className="game-canvas__choice-kicker">Sua vez de desenhar</span>
+                    <BrushLoop className="game-canvas__choice-art" />
                     <h3>Prepare-se para desenhar</h3>
                     <span className="game-canvas__preview-label">Seu desenho será</span>
                     <strong className="game-canvas__preview-word">

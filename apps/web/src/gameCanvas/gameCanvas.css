@@ -557,6 +557,11 @@
   box-shadow: 8px 8px 0 rgba(6, 17, 55, 0.24);
 }
 
+/* O pincel entra entre o rótulo e o título, sem empurrar as opções para baixo. */
+.game-canvas__choice-art {
+  margin: -4px auto -6px;
+}
+
 .game-canvas__choice-card h3 {
   margin: 4px 0 20px;
   font-family: var(--font-display);
