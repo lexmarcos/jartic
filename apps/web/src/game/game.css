@@ -57,12 +57,27 @@
 
 .game__theme-actions {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: space-between;
   gap: 8px;
   margin-top: 12px;
   padding-top: 9px;
   border-top: 2px dotted #c7bfd0;
+}
+
+.game__room-controls {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.game__music-toggle {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .game__round {

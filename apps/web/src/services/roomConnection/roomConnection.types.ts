@@ -28,10 +28,13 @@ export type RoomState = {
   secretWord: string | null;
   maxHints: number;
   wordChoices: ServerEventOf<'round.word_choices'> | null;
+  colorChoices: ServerEventOf<'round.color_choices'> | null;
+  colorPalette: ServerEventOf<'round.color_palette'> | null;
   notice: string | null;
   guessFeedback: GuessFeedback | null;
   roundResult: ServerEventOf<'round.ended'> | null;
   gameResult: ServerEventOf<'game.ended'> | null;
+  topicVoteResult: ServerEventOf<'topic_vote.finished'> | null;
   closed: ServerEventOf<'room.closed'> | null;
   lastError: string | null;
   /** `serverTime - Date.now()` no momento do último evento com relógio. */

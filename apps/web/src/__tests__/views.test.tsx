@@ -1,19 +1,26 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConnectionBanner } from '../shared/components/connectionBanner';
 import { ContinueRoomModal } from '../continueRoomModal';
+import { defaultCreateRoomForm } from '../createRoom/createRoom.schema';
+import { CreateRoomView } from '../createRoom/createRoom.view';
+import { MusicToggle } from '../game/game.musicToggle';
 import { GameCanvasView } from '../gameCanvas/gameCanvas.view';
 import { DRAW_TOOLS, PALETTE } from '../gameCanvas/gameCanvas.types';
 import { GameChat } from '../gameChat';
 import { HomeView } from '../home/home.view';
+import { LobbyView } from '../lobby/lobby.view';
+import type { LobbyViewProps } from '../lobby/lobby.types';
 import { PlayerList } from '../playerList';
+import { Podium } from '../podium';
 import { Countdown } from '../shared/components/countdown';
 import { Toast, ToastViewport } from '../shared/components/toast';
 import type { RoomListItem } from '../services/api/rooms';
 import type { PublicPlayer } from '../services/protocol/events';
+import { WordSubmissionView } from '../wordSubmission/wordSubmission.view';
 import { createRef } from 'react';
 
 function renderWithRouter(ui: React.ReactElement) {
@@ -30,6 +37,8 @@ const room = (overrides: Partial<RoomListItem> = {}): RoomListItem => ({
   playerCount: 2,
   maxPlayers: 8,
   joinable: true,
+  gameMode: 'classic',
+  custom: { maxWordsPerPlayer: 3, wordSubmissionDurationSeconds: 60 },
   scoreTarget: 120,
   roundDurationSeconds: 90,
   allowJoinInProgress: false,
@@ -89,12 +98,182 @@ describe('HomeView', () => {
   });
 });
 
+describe('CreateRoomView', () => {
+  const createProps = {
+    form: defaultCreateRoomForm,
+    errors: {},
+    submitError: null,
+    isSubmitting: false,
+    themeSuggestions: [],
+    roomNamePreview: null,
+    onFieldChange: vi.fn(),
+    onPickSuggestion: vi.fn(),
+    onSubmit: vi.fn(),
+    onCancel: vi.fn(),
+  };
+
+  it('oferece Clássico, Custom e Cores e revela só as configurações Custom', () => {
+    const { rerender } = renderWithRouter(<CreateRoomView {...createProps} />);
+    expect(screen.getByRole('radio', { name: 'Clássico' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Custom' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Cores' })).not.toBeChecked();
+    expect(
+      screen.queryByRole('slider', { name: 'Máximo de palavras por jogador' }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <CreateRoomView
+          {...createProps}
+          form={{ ...defaultCreateRoomForm, gameMode: 'custom' }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('radio', { name: 'Custom' })).toBeChecked();
+    expect(
+      screen.getByRole('slider', { name: 'Máximo de palavras por jogador' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('slider', { name: 'Pontuação máxima da partida' }),
+    ).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <CreateRoomView
+          {...createProps}
+          form={{ ...defaultCreateRoomForm, gameMode: 'colors' }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('radio', { name: 'Cores' })).toBeChecked();
+    expect(
+      screen.queryByRole('slider', { name: 'Máximo de palavras por jogador' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/cinco tons de outra cor/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('textbox', { name: /sobre o que a galera/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/assunto.*cor/i);
+  });
+});
+
+describe('MusicToggle', () => {
+  it('permite silenciar e reativar somente a música', async () => {
+    const onToggleMusic = vi.fn();
+    const { rerender } = render(<MusicToggle muted={false} onToggle={onToggleMusic} />);
+
+    const mute = screen.getByRole('button', { name: 'Silenciar música' });
+    expect(mute).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(mute);
+    expect(onToggleMusic).toHaveBeenCalledOnce();
+
+    rerender(<MusicToggle muted onToggle={onToggleMusic} />);
+    expect(screen.getByRole('button', { name: 'Ativar música' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+});
+
+describe('WordSubmissionView', () => {
+  it('mostra assunto, prazo, campos e status de prontidão', () => {
+    renderWithRouter(
+      <WordSubmissionView
+        theme="Bosses de Dark Souls 2"
+        words={['Aldia', '', '']}
+        maxWords={3}
+        players={[
+          {
+            playerId: 'p1',
+            nickname: 'Suel',
+            status: 'ready',
+            wordCount: 1,
+          },
+          {
+            playerId: 'p2',
+            nickname: 'Jhow',
+            status: 'choosingWords',
+            wordCount: 0,
+          },
+        ]}
+        currentPlayerId="p1"
+        endsAt={Date.now() + 60_000}
+        serverOffsetMs={0}
+        isReady
+        isSaving={false}
+        isSubmittingReady={false}
+        connectionOpen
+        validationMessage={null}
+        onWordChange={vi.fn()}
+        onReady={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Bosses de Dark Souls 2')).toBeInTheDocument();
+    expect(screen.getAllByRole('textbox')).toHaveLength(3);
+    expect(screen.getByText('Pronto')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Você está pronto' })).toBeDisabled();
+  });
+});
+
+describe('Podium', () => {
+  it('apresenta todos os vencedores empatados', () => {
+    const scoreboard = [
+      { playerId: 'p1', nickname: 'Suel', score: 20, position: 1 },
+      { playerId: 'p2', nickname: 'Jhow', score: 20, position: 2 },
+    ];
+    render(
+      <Podium
+        podium={scoreboard}
+        winnerIds={['p1', 'p2']}
+        scoreboard={scoreboard}
+        currentPlayerId="p1"
+        isLeader={false}
+        isPreparing={false}
+        decisionEndsAt={Date.now() + 60_000}
+        serverOffsetMs={0}
+        onFinishRoom={vi.fn()}
+        onContinueRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Vencedores: Suel, Jhow');
+  });
+
+  it('não monta degrau vazio quando faltam colocados', () => {
+    const scoreboard = [
+      { playerId: 'p1', nickname: 'Suel', score: 30, position: 1 },
+      { playerId: 'p2', nickname: 'Jhow', score: 12, position: 2 },
+    ];
+    render(
+      <Podium
+        podium={scoreboard}
+        winnerIds={['p1']}
+        scoreboard={scoreboard}
+        currentPlayerId="p1"
+        isLeader={false}
+        isPreparing={false}
+        decisionEndsAt={Date.now() + 60_000}
+        serverOffsetMs={0}
+        onFinishRoom={vi.fn()}
+        onContinueRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText('—')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /primeiro lugar/i })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /segundo lugar/i })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /terceiro lugar/i })).not.toBeInTheDocument();
+  });
+});
+
 describe('ContinueRoomModal', () => {
   it('não renderiza quando está fechado', () => {
     const { container } = render(
       <ContinueRoomModal
         open={false}
         currentTheme="Animais"
+        canChangeTheme
         onCancel={vi.fn()}
         onConfirm={vi.fn()}
       />,
@@ -108,6 +287,7 @@ describe('ContinueRoomModal', () => {
       <ContinueRoomModal
         open
         currentTheme="Animais"
+        canChangeTheme
         onCancel={vi.fn()}
         onConfirm={onConfirm}
       />,
@@ -125,6 +305,7 @@ describe('ContinueRoomModal', () => {
       <ContinueRoomModal
         open
         currentTheme="Animais"
+        canChangeTheme
         onCancel={vi.fn()}
         onConfirm={onConfirm}
       />,
@@ -138,6 +319,25 @@ describe('ContinueRoomModal', () => {
     await userEvent.type(screen.getByLabelText('Novo tema'), 'Filmes de terror');
     await userEvent.click(screen.getByRole('button', { name: 'Continuar' }));
     expect(onConfirm).toHaveBeenCalledWith('newTheme', 'Filmes de terror');
+  });
+
+  it('mantém Cores como assunto fixo ao continuar', async () => {
+    const onConfirm = vi.fn();
+    render(
+      <ContinueRoomModal
+        open
+        currentTheme="Cores"
+        canChangeTheme={false}
+        onCancel={vi.fn()}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.queryByRole('radio', { name: 'Novo tema' })).not.toBeInTheDocument();
+    expect(screen.getByText(/assunto continuará sendo/i)).toHaveTextContent('Cores');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(onConfirm).toHaveBeenCalledWith('sameTheme');
   });
 });
 
@@ -181,14 +381,21 @@ describe('controles do quadro', () => {
     canvasRef: createRef<HTMLCanvasElement>(),
     drawerName: 'Jhow',
     drawerWord: 'Tucano',
+    gameMode: 'classic' as const,
     isDrawer: false,
     roundPhase: 'drawing' as const,
     hintDisplay: null,
     wordChoices: null,
+    colorChoices: null,
+    colorRound: null,
+    isSubmittingColorChoice: false,
     canRequestHint: false,
     hintsUsed: 0,
     maxHints: 3,
     roundResult: null,
+    topicVote: null,
+    hasRespondedToVote: false,
+    isSubmittingVote: false,
     timerEndsAt: Date.now() + 30_000,
     timerTotalSeconds: 60,
     serverOffsetMs: 0,
@@ -208,7 +415,9 @@ describe('controles do quadro', () => {
     onRedo: vi.fn(),
     onClear: vi.fn(),
     onChooseWord: vi.fn(),
+    onChooseTargetColor: vi.fn(),
     onRequestHint: vi.fn(),
+    onSubmitTopicVote: vi.fn(),
     onPointerDown: vi.fn(),
     onPointerMove: vi.fn(),
     onPointerUp: vi.fn(),
@@ -272,6 +481,100 @@ describe('controles do quadro', () => {
     expect(screen.queryByRole('button', { name: 'Tucano' })).not.toBeInTheDocument();
   });
 
+  it('mostra as opções de cor com nome, amostra e escolha por botão', async () => {
+    const onChooseTargetColor = vi.fn();
+    render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        isDrawer
+        gameMode="colors"
+        roundPhase="choosing"
+        wordChoices={null}
+        colorChoices={['red', 'yellow']}
+        onChooseTargetColor={onChooseTargetColor}
+      />,
+    );
+
+    expect(screen.getByText('Qual cor você quer representar?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Representar Vermelho' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Representar Amarelo' })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Representar Amarelo' }));
+    expect(onChooseTargetColor).toHaveBeenCalledWith(1);
+  });
+
+  it('restringe o modo Cores aos cinco tons e remove seletores livres', () => {
+    const palette: [string, string, string, string, string] = [
+      '#E9D5FF',
+      '#C084FC',
+      '#A855F7',
+      '#7E22CE',
+      '#581C87',
+    ];
+    render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw
+        isDrawer
+        gameMode="colors"
+        drawerWord={null}
+        colorRound={{
+          type: 'round.color_palette',
+          eventId: 'palette',
+          timestamp: 1,
+          roundId: 'r1',
+          selectedTargetColor: 'red',
+          allowedDrawingColor: 'purple',
+          palette,
+          autoSelected: false,
+        }}
+        palette={palette}
+        color="#A855F7"
+        tools={DRAW_TOOLS.filter((tool) => tool.value !== 'eyedropper')}
+      />,
+    );
+
+    expect(
+      screen.getByLabelText('Represente Vermelho usando somente tons de Roxo'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Roxo — tom/ })).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: 'Conta-gotas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: /Opacidade/ })).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="color"]')).not.toBeInTheDocument();
+  });
+
+  it('revela a palavra ao desenhista antes de liberar o quadro no Custom', () => {
+    const { rerender } = render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        isDrawer
+        roundPhase="starting"
+        drawerWord="Aldia"
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: /Lápis/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Prepare-se para desenharSeu desenho seráAldia',
+    );
+
+    rerender(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        isDrawer={false}
+        roundPhase="starting"
+        drawerWord={null}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Jhow vai desenharO desenhista já recebeu a palavra',
+    );
+    expect(screen.queryByText('Aldia')).not.toBeInTheDocument();
+  });
+
   it('mostra a dica no topo e permite pedi-la antes do primeiro acerto', async () => {
     const onRequestHint = vi.fn();
     render(
@@ -314,6 +617,84 @@ describe('controles do quadro', () => {
     );
 
     expect(screen.getByRole('status')).toHaveTextContent('A resposta era:robô');
+  });
+
+  it('revela a cor-alvo e a paleta usada no fim da rodada', () => {
+    render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        gameMode="colors"
+        roundResult={{
+          type: 'round.ended',
+          eventId: 'colors-result',
+          timestamp: 1,
+          roundId: 'round-1',
+          reason: 'timeUp',
+          word: 'Vermelho',
+          drawerId: 'p1',
+          drawerName: 'Jhow',
+          drawerPoints: 0,
+          hits: [],
+          scoreboard: [],
+          nextPhaseEndsAt: 10,
+          serverTime: 1,
+          targetColor: 'red',
+          allowedDrawingColor: 'purple',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('A cor era:Vermelho');
+    expect(
+      screen.getByLabelText('Cor representada: Vermelho. Cor usada no desenho: Roxo.'),
+    ).toBeInTheDocument();
+  });
+
+  it('abre a votação Custom e impede uma segunda resposta local', async () => {
+    const onSubmitTopicVote = vi.fn();
+    const topicVote = {
+      roundId: 'round-1',
+      accusedPlayerId: 'p1',
+      accusedPlayerName: 'Jhow',
+      word: 'Aldia',
+      drawerPoints: 8,
+      hits: [],
+      reportCount: 1,
+      responseCount: 1,
+      eligibleVoterCount: 3,
+      requiredReports: 2,
+      respondedPlayerIds: ['p2'],
+      endsAt: 10_000,
+    };
+    const { rerender } = render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        topicVote={topicVote}
+        onSubmitTopicVote={onSubmitTopicVote}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Denunciar desenho por fugir do assunto' }),
+    );
+    expect(onSubmitTopicVote).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Não denunciar' })).not.toBeInTheDocument();
+
+    rerender(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        topicVote={{ ...topicVote, respondedPlayerIds: ['p1', 'p2'] }}
+        hasRespondedToVote
+        onSubmitTopicVote={onSubmitTopicVote}
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Denunciar desenho por fugir do assunto' }),
+    ).toBeDisabled();
+    expect(screen.getByText('Denúncia registrada.')).toBeInTheDocument();
   });
 });
 
@@ -474,6 +855,82 @@ describe('PlayerList', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toHaveAccessibleName('Remover Jhow da sala');
+  });
+});
+
+describe('LobbyView', () => {
+  const lobbyProps = (overrides: Partial<LobbyViewProps> = {}): LobbyViewProps => ({
+    roomName: 'Sala do Suel',
+    theme: 'Bosses de Dark Souls 2',
+    code: 'ABC123',
+    settings: {
+      gameMode: 'classic',
+      custom: { maxWordsPerPlayer: 3, wordSubmissionDurationSeconds: 60 },
+      maxPlayers: 8,
+      scoreTarget: 120,
+      roundDurationSeconds: 90,
+      isPublic: true,
+      allowJoinInProgress: false,
+      language: 'pt-BR',
+    },
+    players: [],
+    currentPlayerId: 'p1',
+    isLeader: true,
+    isPreparing: false,
+    canStart: true,
+    startHint: null,
+    generationError: null,
+    linkCopied: false,
+    pendingExit: null,
+    onCopyLink: vi.fn(),
+    onStart: vi.fn(),
+    onAskLeave: vi.fn(),
+    onAskFinishRoom: vi.fn(),
+    onCancelExit: vi.fn(),
+    onConfirmExit: vi.fn(),
+    onKick: vi.fn(),
+    onChangeSetting: vi.fn(),
+    onToggleSetting: vi.fn(),
+    ...overrides,
+  });
+
+  it('não sai da sala direto: pede a segunda confirmação', async () => {
+    const onAskLeave = vi.fn();
+    renderWithRouter(<LobbyView {...lobbyProps({ onAskLeave })} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sair da sala' }));
+
+    expect(onAskLeave).toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('confirma a saída pelo diálogo', async () => {
+    const onConfirmExit = vi.fn();
+    renderWithRouter(<LobbyView {...lobbyProps({ pendingExit: 'leave', onConfirmExit })} />);
+
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Quer mesmo sair desta sala?');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sair da sala' }));
+    expect(onConfirmExit).toHaveBeenCalled();
+  });
+
+  it('avisa que finalizar a sala desconecta todo mundo', async () => {
+    const onCancelExit = vi.fn();
+    renderWithRouter(<LobbyView {...lobbyProps({ pendingExit: 'finish', onCancelExit })} />);
+
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Todo mundo é desconectado na hora');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ficar na sala' }));
+    expect(onCancelExit).toHaveBeenCalled();
+  });
+
+  it('esconde a saída da sala para quem não é líder', () => {
+    renderWithRouter(<LobbyView {...lobbyProps({ isLeader: false })} />);
+
+    expect(screen.queryByRole('button', { name: 'Finalizar sala' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sair da sala' })).toBeInTheDocument();
   });
 });
 

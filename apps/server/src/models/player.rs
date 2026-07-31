@@ -48,9 +48,9 @@ pub struct Player {
     /// Segredo de reconexão. Nunca é enviado a outro jogador nem registrado
     /// integralmente em log.
     pub session_token: String,
-    pub score: u32,
+    pub score: i32,
     /// Pontuação obtida na rodada atual, usada apenas na tela de resultados.
-    pub round_score: u32,
+    pub round_score: i32,
     pub connected: bool,
     pub joined_at: Instant,
     pub disconnected_at: Option<Instant>,
@@ -106,8 +106,8 @@ impl Player {
 pub struct PublicPlayer {
     pub id: PlayerId,
     pub nickname: String,
-    pub score: u32,
-    pub round_score: u32,
+    pub score: i32,
+    pub round_score: i32,
     pub connected: bool,
     pub is_leader: bool,
     pub is_drawing: bool,

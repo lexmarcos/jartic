@@ -6,6 +6,7 @@ export type GameChatProps = {
   canGuess: boolean;
   isDrawer: boolean;
   hasGuessed: boolean;
+  answerKind?: 'word' | 'color';
   guessFeedback: { outcome: GuessOutcome; points: number; at: number } | null;
   onSend: (text: string) => void;
 };

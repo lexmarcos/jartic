@@ -5,8 +5,8 @@ use super::{
     now_ms,
     player::{PlayerId, PublicPlayer},
     room::{
-        ChatMessage, DrawTool, Point, PublicRound, RoomSettings, RoomStatus, RoundHit, ScoreEntry,
-        Stroke,
+        ChatMessage, DrawTool, GameColor, GameMode, PlayerPreparationView, Point, PublicRound,
+        RoomSettings, RoomStatus, RoundHit, ScoreEntry, Stroke, TopicVoteView, WordSubmissionView,
     },
 };
 
@@ -25,6 +25,8 @@ pub enum ContinueMode {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
+    pub game_mode: Option<GameMode>,
+    pub max_words_per_player: Option<usize>,
     pub max_players: Option<usize>,
     pub score_target: Option<u32>,
     pub round_duration_seconds: Option<u32>,
@@ -49,8 +51,19 @@ pub enum ClientEvent {
         round_id: String,
         choice_index: usize,
     },
+    #[serde(rename = "choose_target_color")]
+    ChooseTargetColor {
+        round_id: String,
+        choice_index: usize,
+    },
     #[serde(rename = "request_hint")]
     RequestHint { round_id: String },
+    #[serde(rename = "submit_custom_words")]
+    SubmitCustomWords { words: Vec<String> },
+    #[serde(rename = "set_preparation_ready")]
+    SetPreparationReady { words: Vec<String> },
+    #[serde(rename = "submit_topic_vote")]
+    SubmitTopicVote { round_id: String, report: bool },
     #[serde(rename = "chat_message")]
     ChatMessage { text: String },
     #[serde(rename = "draw.stroke")]
@@ -90,7 +103,11 @@ impl ClientEvent {
             ClientEvent::StartGame => "start_game",
             ClientEvent::SubmitGuess { .. } => "submit_guess",
             ClientEvent::ChooseWord { .. } => "choose_word",
+            ClientEvent::ChooseTargetColor { .. } => "choose_target_color",
             ClientEvent::RequestHint { .. } => "request_hint",
+            ClientEvent::SubmitCustomWords { .. } => "submit_custom_words",
+            ClientEvent::SetPreparationReady { .. } => "set_preparation_ready",
+            ClientEvent::SubmitTopicVote { .. } => "submit_topic_vote",
             ClientEvent::ChatMessage { .. } => "chat_message",
             ClientEvent::DrawStroke { .. } => "draw.stroke",
             ClientEvent::ClearCanvas => "draw.clear",
@@ -130,6 +147,7 @@ pub struct PublicRoom {
     pub leader_id: PlayerId,
     pub settings: RoomSettings,
     pub round_number: u32,
+    pub winner_ids: Vec<PlayerId>,
 }
 
 /// Estado oficial completo. É a única fonte de verdade do frontend após
@@ -148,6 +166,10 @@ pub struct RoomSnapshot {
     /// Traços da rodada em andamento, para quem reconecta no meio do desenho.
     pub strokes: Vec<Stroke>,
     pub generation_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word_submission: Option<WordSubmissionView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub topic_vote: Option<TopicVoteView>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -213,6 +235,16 @@ pub enum ServerEvent {
     },
     #[serde(rename = "game.started")]
     GameStarted { score_target: u32, server_time: u64 },
+    #[serde(rename = "word_submission.started")]
+    WordSubmissionStarted {
+        submission: WordSubmissionView,
+        server_time: u64,
+    },
+    #[serde(rename = "word_submission.updated")]
+    WordSubmissionUpdated {
+        players: Vec<PlayerPreparationView>,
+        server_time: u64,
+    },
     #[serde(rename = "round.started")]
     RoundStarted {
         round: PublicRound,
@@ -225,6 +257,22 @@ pub enum ServerEvent {
         round_id: String,
         choices: [String; 2],
         choice_ends_at: u64,
+    },
+    /// Enviado exclusivamente ao desenhista do modo Cores.
+    #[serde(rename = "round.color_choices")]
+    RoundColorChoices {
+        round_id: String,
+        choices: [GameColor; 2],
+        selection_ends_at: u64,
+    },
+    /// Enviado exclusivamente ao desenhista depois que a escolha foi fechada.
+    #[serde(rename = "round.color_palette")]
+    RoundColorPalette {
+        round_id: String,
+        selected_target_color: GameColor,
+        allowed_drawing_color: GameColor,
+        palette: [String; 5],
+        auto_selected: bool,
     },
     /// Enviado exclusivamente ao desenhista.
     #[serde(rename = "round.secret_word")]
@@ -285,15 +333,49 @@ pub enum ServerEvent {
         word: String,
         drawer_id: PlayerId,
         drawer_name: String,
-        drawer_points: u32,
+        drawer_points: i32,
         hits: Vec<RoundHit>,
         scoreboard: Vec<ScoreEntry>,
         next_phase_ends_at: u64,
         server_time: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target_color: Option<GameColor>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        allowed_drawing_color: Option<GameColor>,
+    },
+    #[serde(rename = "topic_vote.started")]
+    TopicVoteStarted {
+        vote: TopicVoteView,
+        server_time: u64,
+    },
+    #[serde(rename = "topic_vote.updated")]
+    TopicVoteUpdated {
+        vote: TopicVoteView,
+        server_time: u64,
+    },
+    #[serde(rename = "topic_vote.finished")]
+    TopicVoteFinished {
+        round_id: String,
+        approved: bool,
+        report_count: usize,
+        required_reports: usize,
+        server_time: u64,
+    },
+    #[serde(rename = "score.corrected")]
+    ScoreCorrected {
+        round_id: String,
+        drawer_id: PlayerId,
+        drawer_name: String,
+        removed_points: i32,
+        penalty_points: i32,
+        resulting_score: i32,
+        scoreboard: Vec<ScoreEntry>,
+        players: Vec<PublicPlayer>,
     },
     #[serde(rename = "game.ended")]
     GameEnded {
         winner_id: PlayerId,
+        winner_ids: Vec<PlayerId>,
         podium: Vec<ScoreEntry>,
         scoreboard: Vec<ScoreEntry>,
         decision_ends_at: u64,
@@ -418,6 +500,21 @@ mod tests {
         assert!(matches!(
             hint,
             ClientEvent::RequestHint { round_id } if round_id == "r1"
+        ));
+    }
+
+    #[test]
+    fn parses_target_color_choice() {
+        let event: ClientEvent = serde_json::from_str(
+            r#"{ "type": "choose_target_color", "roundId": "r1", "choiceIndex": 1 }"#,
+        )
+        .expect("escolha válida");
+        assert!(matches!(
+            event,
+            ClientEvent::ChooseTargetColor {
+                round_id,
+                choice_index: 1
+            } if round_id == "r1"
         ));
     }
 

@@ -1,55 +1,217 @@
-.lobby__theme {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  background: var(--color-panel-alt);
-  border: 3px solid var(--color-ink);
-  border-radius: var(--radius-sm);
-  font-size: 1.05rem;
+/* ------------------------------------------------------------ cabeçalho */
+
+.lobby__room-name {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.lobby__theme-label {
+/*
+ * Tema e convite lado a lado: as duas informações que alguém abre o lobby
+ * para conferir antes de qualquer ajuste.
+ */
+.lobby__hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.lobby__theme,
+.lobby__invite {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--color-panel-alt);
+  border: 3px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-window-sm);
+}
+
+.lobby__block-label {
   font-family: var(--font-display);
-  font-size: 0.78rem;
+  font-size: 0.72rem;
+  font-weight: bold;
   text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: 1.2px;
   color: var(--color-muted);
 }
 
+.lobby__theme-value {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 3.4vw, 1.75rem);
+  line-height: 1.15;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+  /* Contorno leve: o tema é o cartaz da sala. */
+  text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* O modo fecha o bloco: ficha com o nome e, ao lado, o que ele muda na partida. */
+.lobby__mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding-top: 10px;
+  border-top: 3px dashed rgba(11, 29, 82, 0.2);
+  font-size: 0.82rem;
+  color: var(--color-muted);
+}
+
+.lobby__mode-chip {
+  padding: 3px 12px;
+  font-size: 0.82rem;
+  box-shadow: 2px 2px 0 rgba(6, 17, 55, 0.4);
+}
+
+.lobby__invite {
+  justify-content: space-between;
+  background: var(--color-chat);
+}
+
+/* O código é lido em voz alta e digitado por outra pessoa: espaçado e grande. */
+.lobby__code {
+  margin: 0;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: clamp(1.35rem, 4vw, 1.8rem);
+  font-weight: bold;
+  letter-spacing: 5px;
+  text-align: center;
+  color: var(--color-ink);
+  background: #fff;
+  border: 3px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 2px 2px 0 rgba(11, 29, 82, 0.12);
+}
+
+.lobby__copy--done {
+  --button-face: var(--color-success);
+  --button-shade: var(--color-success-dark);
+}
+
+/* --------------------------------------------------------------- avisos */
+
 .lobby__alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 12px 0 0;
 }
 
+.lobby__locked-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 0.82rem;
+  font-weight: bold;
+  color: var(--color-muted);
+}
+
+.lobby__locked-hint .icon {
+  color: var(--color-primary-dark);
+}
+
+/* ------------------------------------------------------------- colunas */
+
 .lobby__columns {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(280px, 1.4fr);
+  grid-template-columns: minmax(240px, 1fr) minmax(300px, 1.5fr);
   gap: 14px;
   align-items: start;
 }
 
 .lobby__settings {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 18px;
 }
 
 .lobby__switches {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 3px dashed rgba(11, 29, 82, 0.2);
+}
+
+/* ---------------------------------------------------------------- ações */
+
+.lobby__actions-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* As três saídas da tela na mesma linha; `stretch` iguala a altura do maior. */
+.lobby__actions {
+  display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  margin: 12px 0;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .lobby__start {
-  margin-top: 4px;
+  min-width: 260px;
 }
 
-@media (max-width: 760px) {
+/* Sem pressa: o botão só chama atenção quando dá mesmo para começar. */
+.lobby__start:not(:disabled) {
+  animation: lobby-pulse 2.4s var(--ease-in-out) infinite;
+}
+
+.lobby__start-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: bold;
+  color: var(--color-panel);
+  text-align: right;
+  text-shadow: 1px 1px 0 rgba(6, 17, 55, 0.6);
+}
+
+@keyframes lobby-pulse {
+  50% {
+    box-shadow:
+      var(--shadow-window-sm),
+      var(--shadow-inset-glow),
+      0 0 0 6px rgba(255, 199, 0, 0.28);
+  }
+}
+
+/* ------------------------------------------------------------ responsivo */
+
+@media (max-width: 860px) {
   .lobby__columns {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .lobby__hero {
+    grid-template-columns: 1fr;
+  }
+
+  /* A ação principal fica ao alcance do polegar, acima das saídas. */
+  .lobby__actions {
+    flex-direction: column-reverse;
+  }
+
+  .lobby__actions-bar {
+    align-items: stretch;
+  }
+
+  .lobby__start {
+    min-width: 0;
+  }
+
+  .lobby__start-hint {
+    text-align: center;
   }
 }

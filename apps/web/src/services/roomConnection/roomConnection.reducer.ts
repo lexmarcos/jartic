@@ -11,10 +11,13 @@ export const initialRoomState: RoomState = {
   secretWord: null,
   maxHints: 0,
   wordChoices: null,
+  colorChoices: null,
+  colorPalette: null,
   notice: null,
   guessFeedback: null,
   roundResult: null,
   gameResult: null,
+  topicVoteResult: null,
   closed: null,
   lastError: null,
   serverOffsetMs: 0,
@@ -82,21 +85,42 @@ function applyEvent(
       const { snapshot } = event;
       const sameRound = state.snapshot?.round?.id === snapshot.round?.id;
       const keepRoundResult =
-        snapshot.room.status === 'roundResults' ? state.roundResult : null;
+        snapshot.room.status === 'roundResults' || snapshot.room.status === 'topicVote'
+          ? state.roundResult
+          : null;
       const keepGameResult = snapshot.room.status === 'gameResults' ? state.gameResult : null;
 
       return {
         ...state,
         snapshot,
         chat: snapshot.chat.slice(-MAX_CHAT),
-        secretWord: snapshot.you.isDrawer && sameRound ? state.secretWord : null,
-        maxHints: snapshot.you.isDrawer && sameRound ? state.maxHints : 0,
+        secretWord:
+          snapshot.you.isDrawer &&
+          sameRound &&
+          (snapshot.round?.phase === 'starting' || snapshot.round?.phase === 'drawing')
+            ? state.secretWord
+            : null,
+        maxHints:
+          snapshot.you.isDrawer &&
+          sameRound &&
+          (snapshot.round?.phase === 'starting' || snapshot.round?.phase === 'drawing')
+            ? state.maxHints
+            : 0,
         wordChoices:
           snapshot.you.isDrawer && sameRound && snapshot.round?.phase === 'choosing'
             ? state.wordChoices
             : null,
+        colorChoices:
+          snapshot.you.isDrawer && sameRound && snapshot.round?.phase === 'choosing'
+            ? state.colorChoices
+            : null,
+        colorPalette:
+          snapshot.you.isDrawer && sameRound && snapshot.round?.phase === 'drawing'
+            ? state.colorPalette
+            : null,
         roundResult: keepRoundResult,
         gameResult: keepGameResult,
+        topicVoteResult: snapshot.room.status === 'topicVote' ? state.topicVoteResult : null,
         serverOffsetMs: snapshot.serverTime - Date.now(),
       };
     }
@@ -132,13 +156,50 @@ function applyEvent(
       }));
 
     case 'game.started':
-      return withSnapshot({ ...state, gameResult: null, roundResult: null }, (snapshot) => ({
-        ...snapshot,
-        room: {
-          ...snapshot.room,
-          settings: { ...snapshot.room.settings, scoreTarget: event.scoreTarget },
+      return withSnapshot(
+        {
+          ...state,
+          gameResult: null,
+          roundResult: null,
+          topicVoteResult: null,
+          colorChoices: null,
+          colorPalette: null,
         },
-      }));
+        (snapshot) => ({
+          ...snapshot,
+          wordSubmission: undefined,
+          room: {
+            ...snapshot.room,
+            settings: { ...snapshot.room.settings, scoreTarget: event.scoreTarget },
+          },
+        }),
+      );
+
+    case 'word_submission.started':
+      return withSnapshot(
+        { ...state, serverOffsetMs: event.serverTime - Date.now() },
+        (snapshot) => ({
+          ...snapshot,
+          wordSubmission: event.submission,
+          phaseEndsAt: event.submission.endsAt,
+          room: {
+            ...snapshot.room,
+            status: 'wordSubmission',
+            statusLabel: 'Escolhendo palavras',
+          },
+        }),
+      );
+
+    case 'word_submission.updated':
+      return withSnapshot(
+        { ...state, serverOffsetMs: event.serverTime - Date.now() },
+        (snapshot) => ({
+          ...snapshot,
+          wordSubmission: snapshot.wordSubmission
+            ? { ...snapshot.wordSubmission, players: event.players }
+            : undefined,
+        }),
+      );
 
     case 'round.started': {
       const isCurrentDrawer = state.snapshot?.you.id === event.round.drawerId;
@@ -147,19 +208,32 @@ function applyEvent(
         {
           ...state,
           roundResult: null,
+          topicVoteResult: null,
           guessFeedback: null,
           serverOffsetMs: event.serverTime - Date.now(),
           secretWord:
-            isCurrentDrawer && sameRound && event.round.phase === 'drawing'
+            isCurrentDrawer &&
+            sameRound &&
+            (event.round.phase === 'starting' || event.round.phase === 'drawing')
               ? state.secretWord
               : null,
           maxHints:
-            isCurrentDrawer && sameRound && event.round.phase === 'drawing'
+            isCurrentDrawer &&
+            sameRound &&
+            (event.round.phase === 'starting' || event.round.phase === 'drawing')
               ? state.maxHints
               : 0,
           wordChoices:
             isCurrentDrawer && sameRound && event.round.phase === 'choosing'
               ? state.wordChoices
+              : null,
+          colorChoices:
+            isCurrentDrawer && sameRound && event.round.phase === 'choosing'
+              ? state.colorChoices
+              : null,
+          colorPalette:
+            isCurrentDrawer && sameRound && event.round.phase === 'drawing'
+              ? state.colorPalette
               : null,
         },
         (snapshot) => ({
@@ -167,6 +241,7 @@ function applyEvent(
           round: event.round,
           players: event.players,
           phaseEndsAt: null,
+          topicVote: undefined,
           room: {
             ...snapshot.room,
             status: 'playing',
@@ -190,9 +265,19 @@ function applyEvent(
       ) {
         return state;
       }
-      return { ...state, wordChoices: event };
+      return { ...state, wordChoices: event, colorChoices: null, colorPalette: null };
 
-    case 'round.secret_word':
+    case 'round.color_choices':
+      if (
+        !state.snapshot?.you.isDrawer ||
+        state.snapshot.round?.id !== event.roundId ||
+        state.snapshot.round.phase !== 'choosing'
+      ) {
+        return state;
+      }
+      return { ...state, colorChoices: event, wordChoices: null, colorPalette: null };
+
+    case 'round.color_palette':
       if (
         !state.snapshot?.you.isDrawer ||
         state.snapshot.round?.id !== event.roundId ||
@@ -202,9 +287,26 @@ function applyEvent(
       }
       return {
         ...state,
+        colorPalette: event,
+        colorChoices: null,
+        wordChoices: null,
+      };
+
+    case 'round.secret_word':
+      if (
+        !state.snapshot?.you.isDrawer ||
+        state.snapshot.round?.id !== event.roundId ||
+        (state.snapshot.round.phase !== 'starting' && state.snapshot.round.phase !== 'drawing')
+      ) {
+        return state;
+      }
+      return {
+        ...state,
         secretWord: event.word,
         maxHints: event.maxHints,
         wordChoices: null,
+        colorChoices: null,
+        colorPalette: null,
       };
 
     case 'round.hint':
@@ -227,8 +329,10 @@ function applyEvent(
       return withSnapshot(
         {
           ...state,
-          notice: `${event.drawerName} perdeu a vez por não escolher a palavra a tempo.`,
+          notice: `${event.drawerName} perdeu a vez antes de iniciar o desenho.`,
           wordChoices: null,
+          colorChoices: null,
+          colorPalette: null,
           secretWord: null,
           maxHints: 0,
           serverOffsetMs: event.serverTime - Date.now(),
@@ -279,6 +383,8 @@ function applyEvent(
           secretWord: null,
           maxHints: 0,
           wordChoices: null,
+          colorChoices: null,
+          colorPalette: null,
           serverOffsetMs: event.serverTime - Date.now(),
         },
         (snapshot) => ({
@@ -288,9 +394,57 @@ function applyEvent(
           scoreboard: event.scoreboard,
           room: {
             ...snapshot.room,
-            status: 'roundResults',
-            statusLabel: 'Resultado da rodada',
+            status: snapshot.room.settings.gameMode === 'custom' ? 'topicVote' : 'roundResults',
+            statusLabel:
+              snapshot.room.settings.gameMode === 'custom'
+                ? 'Votação da rodada'
+                : 'Resultado da rodada',
           },
+        }),
+      );
+
+    case 'topic_vote.started':
+    case 'topic_vote.updated':
+      return withSnapshot(
+        { ...state, serverOffsetMs: event.serverTime - Date.now() },
+        (snapshot) => ({
+          ...snapshot,
+          topicVote: event.vote,
+          phaseEndsAt: event.vote.endsAt,
+          room: {
+            ...snapshot.room,
+            status: 'topicVote',
+            statusLabel: 'Votação da rodada',
+          },
+        }),
+      );
+
+    case 'topic_vote.finished':
+      return withSnapshot(
+        {
+          ...state,
+          topicVoteResult: event,
+          notice:
+            event.approved && state.notice
+              ? state.notice
+              : event.approved
+                ? 'O desenho foi considerado fora do assunto.'
+                : 'A denúncia não alcançou a maioria.',
+          serverOffsetMs: event.serverTime - Date.now(),
+        },
+        (snapshot) => ({ ...snapshot, topicVote: undefined, phaseEndsAt: null }),
+      );
+
+    case 'score.corrected':
+      return withSnapshot(
+        {
+          ...state,
+          notice: `O desenho foi considerado fora do assunto. ${event.drawerName} perdeu ${event.removedPoints} pontos da rodada e recebeu uma penalidade de ${event.penaltyPoints} pontos.`,
+        },
+        (snapshot) => ({
+          ...snapshot,
+          scoreboard: event.scoreboard,
+          players: event.players,
         }),
       );
 
@@ -300,20 +454,25 @@ function applyEvent(
           ...state,
           gameResult: event,
           roundResult: null,
+          topicVoteResult: null,
           secretWord: null,
           maxHints: 0,
           wordChoices: null,
+          colorChoices: null,
+          colorPalette: null,
           serverOffsetMs: event.serverTime - Date.now(),
         },
         (snapshot) => ({
           ...snapshot,
           round: null,
+          topicVote: undefined,
           phaseEndsAt: event.decisionEndsAt,
           scoreboard: event.scoreboard,
           room: {
             ...snapshot.room,
             status: 'gameResults',
             statusLabel: 'Próxima partida em breve',
+            winnerIds: event.winnerIds,
           },
         }),
       );

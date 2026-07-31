@@ -1,10 +1,13 @@
 import type {
   ChatMessage,
   ClientEvent,
+  GameColor,
+  GameMode,
   GuessOutcome,
   PublicPlayer,
   PublicRound,
   ServerEventOf,
+  TopicVote,
 } from '../services/protocol/events';
 import type { DrawingListener } from '../services/roomConnection/roomConnection.types';
 
@@ -19,6 +22,10 @@ export type GameViewProps = {
   wordDisplay: string;
   hintDisplay: string | null;
   wordChoices: readonly [string, string] | null;
+  colorChoices: readonly [GameColor, GameColor] | null;
+  colorRound: ServerEventOf<'round.color_palette'> | null;
+  isSubmittingColorChoice: boolean;
+  gameMode: GameMode;
   canRequestHint: boolean;
   hintsUsed: number;
   maxHints: number;
@@ -33,12 +40,19 @@ export type GameViewProps = {
   messages: ChatMessage[];
   guessFeedback: { outcome: GuessOutcome; points: number; at: number } | null;
   roundResult: ServerEventOf<'round.ended'> | null;
+  topicVote: TopicVote | null;
+  hasRespondedToVote: boolean;
+  isSubmittingVote: boolean;
+  musicMuted: boolean;
   chatDisabled: boolean;
   send: (event: ClientEvent) => void;
   subscribeToDrawing: (listener: DrawingListener) => () => void;
   onSendMessage: (text: string) => void;
   onChooseWord: (choiceIndex: number) => void;
+  onChooseTargetColor: (choiceIndex: number) => void;
   onRequestHint: () => void;
+  onSubmitTopicVote: () => void;
+  onToggleMusic: () => void;
   onKick: (playerId: string) => void;
   onLeave: () => void;
 };

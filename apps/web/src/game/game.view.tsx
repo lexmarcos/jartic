@@ -3,10 +3,14 @@ import './game.css';
 import { GameCanvas } from '../gameCanvas';
 import { GameChat } from '../gameChat';
 import { PlayerList } from '../playerList';
+import { MusicToggle } from './game.musicToggle';
 import type { GameViewProps } from './game.types';
 
 export function GameView(props: GameViewProps) {
-  const canDraw = props.isDrawer && props.round?.phase === 'drawing';
+  const canDraw =
+    props.isDrawer &&
+    props.round?.phase === 'drawing' &&
+    (props.gameMode !== 'colors' || props.colorRound !== null);
 
   return (
     <main className="shell stack game">
@@ -33,13 +37,16 @@ export function GameView(props: GameViewProps) {
                   <strong>{props.scoreTarget} pts</strong>
                 </span>
               </div>
-              <button
-                type="button"
-                className="button button--small button--ghost"
-                onClick={props.onLeave}
-              >
-                Sair
-              </button>
+              <div className="game__room-controls">
+                <MusicToggle muted={props.musicMuted} onToggle={props.onToggleMusic} />
+                <button
+                  type="button"
+                  className="button button--small button--ghost"
+                  onClick={props.onLeave}
+                >
+                  Sair
+                </button>
+              </div>
             </div>
           </section>
         </aside>
@@ -51,19 +58,28 @@ export function GameView(props: GameViewProps) {
             roundPhase={props.round?.phase ?? null}
             drawerName={props.round?.drawerName ?? null}
             drawerWord={props.isDrawer ? props.wordDisplay : null}
+            gameMode={props.gameMode}
             hintDisplay={props.hintDisplay}
             wordChoices={props.wordChoices}
+            colorChoices={props.colorChoices}
+            colorRound={props.colorRound}
+            isSubmittingColorChoice={props.isSubmittingColorChoice}
             canRequestHint={props.canRequestHint}
             hintsUsed={props.hintsUsed}
             maxHints={props.maxHints}
             roundResult={props.roundResult}
+            topicVote={props.topicVote}
+            hasRespondedToVote={props.hasRespondedToVote}
+            isSubmittingVote={props.isSubmittingVote}
             timerEndsAt={props.timerEndsAt}
             timerTotalSeconds={props.timerTotalSeconds}
             serverOffsetMs={props.serverOffsetMs}
             send={props.send}
             subscribeToDrawing={props.subscribeToDrawing}
             onChooseWord={props.onChooseWord}
+            onChooseTargetColor={props.onChooseTargetColor}
             onRequestHint={props.onRequestHint}
+            onSubmitTopicVote={props.onSubmitTopicVote}
           />
           <GameChat
             messages={props.messages}
@@ -71,6 +87,7 @@ export function GameView(props: GameViewProps) {
             canGuess={props.canGuess}
             isDrawer={props.isDrawer}
             hasGuessed={props.hasGuessed}
+            answerKind={props.gameMode === 'colors' ? 'color' : 'word'}
             guessFeedback={props.guessFeedback}
             disabled={props.chatDisabled}
             onSend={props.onSendMessage}

@@ -8,6 +8,8 @@ import {
   FaPencil,
   FaThumbsUp,
   FaTrophy,
+  FaVolumeHigh,
+  FaVolumeXmark,
   FaXmark,
 } from 'react-icons/fa6';
 
@@ -21,6 +23,8 @@ const ICONS = {
   close: FaXmark,
   info: FaCircleInfo,
   alert: FaCircleExclamation,
+  'volume-high': FaVolumeHigh,
+  'volume-muted': FaVolumeXmark,
 } as const;
 
 export type IconName = keyof typeof ICONS;

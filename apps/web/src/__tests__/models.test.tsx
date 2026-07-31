@@ -1,9 +1,10 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { useGameModel } from '../game/game.model';
 import { useLobbyModel } from '../lobby/lobby.model';
+import { useWordSubmissionModel } from '../wordSubmission/wordSubmission.model';
 import type { PublicRound, RoomSnapshot } from '../services/protocol/events';
 import { RoomConnectionContext } from '../services/roomConnection/roomConnection.context';
 import { initialRoomState } from '../services/roomConnection/roomConnection.reducer';
@@ -35,6 +36,8 @@ function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
       statusLabel: 'Partida em andamento',
       leaderId: 'p1',
       settings: {
+        gameMode: 'classic',
+        custom: { maxWordsPerPlayer: 3, wordSubmissionDurationSeconds: 60 },
         maxPlayers: 8,
         scoreTarget: 120,
         roundDurationSeconds: 60,
@@ -43,6 +46,7 @@ function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
         language: 'pt-BR',
       },
       roundNumber: 2,
+      winnerIds: [],
     },
     players: [],
     you: { id: 'p1', nickname: 'Suel', isLeader: true, isDrawer: false, hasGuessed: false },
@@ -207,6 +211,59 @@ describe('useGameModel', () => {
     });
   });
 
+  it('envia a escolha de cor uma única vez para a rodada atual', () => {
+    const choosingRound: PublicRound = {
+      ...round,
+      phase: 'choosing',
+      wordPattern: undefined,
+      wordLength: undefined,
+      hintCount: undefined,
+      roundValue: undefined,
+      endsAt: undefined,
+      choiceEndsAt: 10_000,
+    };
+    const connection = wrapperFor({
+      connection: 'open',
+      snapshot: snapshot({
+        room: {
+          ...snapshot().room,
+          settings: { ...snapshot().room.settings, gameMode: 'colors' },
+        },
+        you: {
+          id: 'p2',
+          nickname: 'Jhow',
+          isLeader: false,
+          isDrawer: true,
+          hasGuessed: false,
+        },
+        round: choosingRound,
+      }),
+      colorChoices: {
+        type: 'round.color_choices',
+        eventId: 'color-choices',
+        timestamp: 1,
+        roundId: 'r1',
+        choices: ['red', 'yellow'],
+        selectionEndsAt: 10_000,
+      },
+    });
+    const model = renderHook(() => useGameModel(), { wrapper: connection.Wrapper });
+
+    expect(model.result.current.colorChoices).toEqual(['red', 'yellow']);
+    act(() => {
+      model.result.current.handleChooseTargetColor(1);
+      model.result.current.handleChooseTargetColor(0);
+    });
+
+    expect(connection.value.send).toHaveBeenCalledTimes(1);
+    expect(connection.value.send).toHaveBeenCalledWith({
+      type: 'choose_target_color',
+      roundId: 'r1',
+      choiceIndex: 1,
+    });
+    expect(model.result.current.isSubmittingColorChoice).toBe(true);
+  });
+
   it('escolhe o prazo certo para o cronômetro em cada fase', () => {
     const drawing = renderHook(() => useGameModel(), {
       wrapper: wrapperFor({ snapshot: snapshot() }).Wrapper,
@@ -228,6 +285,24 @@ describe('useGameModel', () => {
     });
     expect(results.result.current.timer.endsAt).toBe(99000);
     expect(results.result.current.timer.label).toBe('Próxima rodada em');
+
+    const starting = renderHook(() => useGameModel(), {
+      wrapper: wrapperFor({
+        snapshot: snapshot({
+          round: {
+            ...round,
+            phase: 'starting',
+            endsAt: undefined,
+            choiceEndsAt: 12_000,
+          },
+        }),
+      }).Wrapper,
+    });
+    expect(starting.result.current.timer).toEqual({
+      endsAt: 12_000,
+      total: 10,
+      label: 'Rodada começa em',
+    });
   });
 
   it('envia palpite durante a rodada e conversa fora dela', () => {
@@ -321,5 +396,46 @@ describe('useLobbyModel', () => {
 
     expect(preparing.result.current.isPreparing).toBe(true);
     expect(preparing.result.current.canStart).toBe(false);
+  });
+});
+
+describe('useWordSubmissionModel', () => {
+  it('envia o último rascunho junto do bloqueio da lista', () => {
+    const roomSnapshot = snapshot({
+      room: {
+        ...snapshot().room,
+        status: 'wordSubmission',
+        settings: {
+          ...snapshot().room.settings,
+          gameMode: 'custom',
+          custom: { maxWordsPerPlayer: 3, wordSubmissionDurationSeconds: 60 },
+        },
+      },
+      wordSubmission: {
+        endsAt: Date.now() + 60_000,
+        maxWordsPerPlayer: 3,
+        players: [
+          {
+            playerId: 'p1',
+            nickname: 'Suel',
+            status: 'choosingWords',
+            wordCount: 1,
+          },
+        ],
+        yourWords: ['Aldia'],
+      },
+    });
+    const connection = wrapperFor({ snapshot: roomSnapshot, connection: 'open' });
+    const model = renderHook(() => useWordSubmissionModel(), {
+      wrapper: connection.Wrapper,
+    });
+
+    act(() => model.result.current.handleReady());
+
+    expect(connection.value.send).toHaveBeenCalledWith({
+      type: 'set_preparation_ready',
+      words: ['Aldia', '', ''],
+    });
+    expect(model.result.current.isSubmittingReady).toBe(true);
   });
 });

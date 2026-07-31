@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     time::Instant,
 };
 
@@ -14,8 +14,10 @@ use super::player::{Player, PlayerId, PublicPlayer};
 pub enum RoomStatus {
     Waiting,
     GeneratingWords,
+    WordSubmission,
     Playing,
     RoundResults,
+    TopicVote,
     GameResults,
     Finished,
 }
@@ -26,10 +28,51 @@ impl RoomStatus {
         match self {
             RoomStatus::Waiting => "Aguardando jogadores",
             RoomStatus::GeneratingWords => "Preparando os desenhos",
+            RoomStatus::WordSubmission => "Escolhendo palavras",
             RoomStatus::Playing => "Partida em andamento",
             RoomStatus::RoundResults => "Resultado da rodada",
+            RoomStatus::TopicVote => "Votação da rodada",
             RoomStatus::GameResults => "Próxima partida em breve",
             RoomStatus::Finished => "Encerrada",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GameMode {
+    #[default]
+    Classic,
+    Custom,
+    Colors,
+}
+
+impl GameMode {
+    pub fn uses_ai_words(self) -> bool {
+        self == Self::Classic
+    }
+
+    pub fn uses_custom_words(self) -> bool {
+        self == Self::Custom
+    }
+
+    pub fn uses_color_rounds(self) -> bool {
+        self == Self::Colors
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomGameSettings {
+    pub max_words_per_player: usize,
+    pub word_submission_duration_seconds: u32,
+}
+
+impl Default for CustomGameSettings {
+    fn default() -> Self {
+        Self {
+            max_words_per_player: 3,
+            word_submission_duration_seconds: 60,
         }
     }
 }
@@ -39,12 +82,39 @@ impl RoomStatus {
 pub enum RoundPhase {
     /// Janela em que apenas o desenhista vê e escolhe entre duas palavras.
     Choosing,
+    /// Palavra já definida, visível apenas ao desenhista, antes de liberar o quadro.
+    Starting,
     Drawing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GameColor {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Pink,
+    Brown,
+    Black,
+    White,
+    Gray,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActiveColorsRound {
+    pub target_options: [GameColor; 2],
+    pub selected_target: Option<GameColor>,
+    pub allowed_drawing_color: GameColor,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomSettings {
+    pub game_mode: GameMode,
+    pub custom: CustomGameSettings,
     pub max_players: usize,
     pub score_target: u32,
     pub round_duration_seconds: u32,
@@ -132,8 +202,13 @@ pub struct ActiveRound {
     pub revealed_indices: Vec<usize>,
     pub hints_given: u32,
     pub max_hints: u32,
-    pub drawer_points: u32,
+    pub drawer_points: i32,
+    /// Vencedor provisório quando a meta é alcançada. No modo Custom a
+    /// confirmação espera a votação da rodada.
+    pub target_winner_id: Option<PlayerId>,
     pub drawer_grace_until: Option<u64>,
+    /// Existe somente no modo Cores e nunca entra na projeção pública.
+    pub colors: Option<ActiveColorsRound>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -231,8 +306,125 @@ pub struct PublicRound {
 pub struct ScoreEntry {
     pub player_id: PlayerId,
     pub nickname: String,
-    pub score: u32,
+    pub score: i32,
     pub position: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayerPreparationStatus {
+    ChoosingWords,
+    Ready,
+    Disconnected,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerPreparationView {
+    pub player_id: PlayerId,
+    pub nickname: String,
+    pub status: PlayerPreparationStatus,
+    pub word_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordSubmissionView {
+    pub ends_at: u64,
+    pub max_words_per_player: usize,
+    pub players: Vec<PlayerPreparationView>,
+    /// Só existe no snapshot privado do próprio jogador durante a preparação.
+    pub your_words: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PlayerCustomWords {
+    /// Rascunho validado durante a preparação.
+    pub words: Vec<String>,
+    /// Embaralhado uma única vez ao fechar a preparação.
+    pub shuffled_words: Vec<String>,
+    pub current_word_index: usize,
+    pub ready: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct RoundScoreTransaction {
+    pub round_id: String,
+    pub player_id: PlayerId,
+    pub points_earned_as_drawer: i32,
+    pub violation_penalty_applied: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct TopicVoteState {
+    pub round_id: String,
+    pub accused_player_id: PlayerId,
+    pub accused_player_name: String,
+    pub word: String,
+    pub drawer_points: i32,
+    pub hits: Vec<RoundHit>,
+    pub eligible_voters: HashSet<PlayerId>,
+    /// `true` denuncia; `false` dispensa a denúncia.
+    pub responses: HashMap<PlayerId, bool>,
+    pub required_reports: usize,
+    pub ends_at: u64,
+    pub transaction: RoundScoreTransaction,
+    pub target_winner_id: Option<PlayerId>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopicVoteView {
+    pub round_id: String,
+    pub accused_player_id: PlayerId,
+    pub accused_player_name: String,
+    pub word: String,
+    pub drawer_points: i32,
+    pub hits: Vec<RoundHit>,
+    pub report_count: usize,
+    pub response_count: usize,
+    pub eligible_voter_count: usize,
+    pub required_reports: usize,
+    pub responded_player_ids: Vec<PlayerId>,
+    pub ends_at: u64,
+}
+
+impl TopicVoteState {
+    pub fn public_view(&self) -> TopicVoteView {
+        let mut responded_player_ids: Vec<_> = self.responses.keys().cloned().collect();
+        responded_player_ids.sort();
+        TopicVoteView {
+            round_id: self.round_id.clone(),
+            accused_player_id: self.accused_player_id.clone(),
+            accused_player_name: self.accused_player_name.clone(),
+            word: self.word.clone(),
+            drawer_points: self.drawer_points,
+            hits: self.hits.clone(),
+            report_count: self
+                .responses
+                .values()
+                .filter(|reported| **reported)
+                .count(),
+            response_count: self.responses.len(),
+            eligible_voter_count: self.eligible_voters.len(),
+            required_reports: self.required_reports,
+            responded_player_ids,
+            ends_at: self.ends_at,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct CustomGameState {
+    pub word_submission_ends_at: Option<u64>,
+    pub words_by_player: HashMap<PlayerId, PlayerCustomWords>,
+    pub topic_vote: Option<TopicVoteState>,
+}
+
+#[derive(Debug, Default)]
+pub struct ColorsGameState {
+    /// Combinações efetivamente escolhidas nesta partida.
+    pub used_combinations: HashSet<(GameColor, GameColor)>,
 }
 
 /// Estado completo de uma sala. Vive somente em memória.
@@ -258,6 +450,8 @@ pub struct Room {
     /// Definido quando um acerto leva alguém à meta. O pódio só abre após o
     /// intervalo da resposta.
     pub winner_id: Option<PlayerId>,
+    /// Um único id no Clássico; pode conter vários empatados no Custom.
+    pub winner_ids: Vec<PlayerId>,
     /// Prazo da fase atual quando ela não pertence a uma rodada
     /// (`RoundResults` e `GameResults`).
     pub phase_ends_at: Option<u64>,
@@ -270,6 +464,10 @@ pub struct Room {
     pub word_generation_pending: bool,
     pub generation_retry_at: Option<u64>,
     pub generation_error: Option<String>,
+    /// Só existe enquanto uma partida Custom está em preparação ou andamento.
+    pub custom_game: Option<CustomGameState>,
+    /// Só existe durante uma partida no modo Cores.
+    pub colors_game: Option<ColorsGameState>,
     pub chat: VecDeque<ChatMessage>,
     /// Assentos de quem caiu e não voltou dentro da tolerância. Guardam o
     /// placar até a sala acabar, para a reconexão não custar a partida inteira.
@@ -285,7 +483,7 @@ pub struct ReservedSeat {
     pub player_id: PlayerId,
     pub session_token: String,
     pub nickname: String,
-    pub score: u32,
+    pub score: i32,
     pub reserved_at: Instant,
 }
 
@@ -378,6 +576,63 @@ impl Room {
                 position: index as u32 + 1,
             })
             .collect()
+    }
+
+    pub fn is_custom(&self) -> bool {
+        self.settings.game_mode.uses_custom_words()
+    }
+
+    pub fn is_colors(&self) -> bool {
+        self.settings.game_mode.uses_color_rounds()
+    }
+
+    pub fn uses_ai_words(&self) -> bool {
+        self.settings.game_mode.uses_ai_words()
+    }
+
+    pub fn word_submission_view(&self, player_id: &str) -> Option<WordSubmissionView> {
+        let custom = self.custom_game.as_ref()?;
+        let ends_at = custom.word_submission_ends_at?;
+        let players = self
+            .players
+            .iter()
+            .map(|player| {
+                let words = custom.words_by_player.get(&player.id);
+                let status = if !player.connected {
+                    PlayerPreparationStatus::Disconnected
+                } else if words.is_some_and(|entry| entry.ready) {
+                    PlayerPreparationStatus::Ready
+                } else {
+                    PlayerPreparationStatus::ChoosingWords
+                };
+                PlayerPreparationView {
+                    player_id: player.id.clone(),
+                    nickname: player.nickname.clone(),
+                    status,
+                    word_count: words.map(|entry| entry.words.len()).unwrap_or(0),
+                }
+            })
+            .collect();
+        let your_words = custom
+            .words_by_player
+            .get(player_id)
+            .map(|entry| entry.words.clone())
+            .unwrap_or_default();
+
+        Some(WordSubmissionView {
+            ends_at,
+            max_words_per_player: self.settings.custom.max_words_per_player,
+            players,
+            your_words,
+        })
+    }
+
+    pub fn topic_vote_view(&self) -> Option<TopicVoteView> {
+        self.custom_game
+            .as_ref()?
+            .topic_vote
+            .as_ref()
+            .map(TopicVoteState::public_view)
     }
 
     pub fn push_chat(&mut self, message: ChatMessage) {

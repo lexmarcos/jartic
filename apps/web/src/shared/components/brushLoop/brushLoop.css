@@ -1,0 +1,14 @@
+/*
+ * O pincel do Jartic pintando. A arte é quadrada (500x500) e ocupa quase toda
+ * a área, então o container também é quadrado.
+ */
+.brush-loop {
+  width: clamp(96px, 20vw, 144px);
+  height: clamp(96px, 20vw, 144px);
+  margin: 0 auto;
+  pointer-events: none;
+}
+
+.brush-loop svg {
+  display: block;
+}

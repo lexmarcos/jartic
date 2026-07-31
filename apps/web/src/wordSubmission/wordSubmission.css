@@ -1,0 +1,150 @@
+.word-submission {
+  max-width: 1120px;
+}
+
+.word-submission__intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+}
+
+.word-submission__intro p {
+  margin: 6px 0 0;
+}
+
+.word-submission__kicker {
+  display: block;
+  margin-bottom: 5px;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: var(--color-secondary-deep);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.word-submission__theme {
+  display: inline-block;
+  padding: 7px 11px;
+  font-family: var(--font-display);
+  font-size: clamp(1rem, 3vw, 1.35rem);
+  font-weight: 900;
+  color: var(--color-ink);
+  background: var(--color-highlight);
+  border: 3px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-window-sm);
+}
+
+.word-submission__intro .countdown {
+  flex: 0 1 360px;
+}
+
+.word-submission__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.word-submission__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.word-submission__field {
+  min-width: 0;
+}
+
+.word-submission__save {
+  min-height: 22px;
+  margin: 0 0 12px;
+  font-size: 0.78rem;
+  font-weight: bold;
+  color: var(--color-success-deep);
+}
+
+.word-submission__players {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.word-submission__player {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  background: #fff;
+  border: 2px solid var(--color-ink);
+  border-radius: 7px;
+}
+
+.word-submission__player > span:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.word-submission__player strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.word-submission__player small {
+  color: var(--color-muted);
+}
+
+.word-submission__status {
+  flex: none;
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: var(--color-muted);
+}
+
+.word-submission__player--ready {
+  background: #eaffd2;
+  border-color: var(--color-success-deep);
+}
+
+.word-submission__player--ready .word-submission__status {
+  color: var(--color-success-deep);
+}
+
+.word-submission__player--disconnected {
+  opacity: 0.58;
+}
+
+.word-submission__waiting {
+  margin-top: 14px;
+}
+
+@media (max-width: 760px) {
+  .word-submission__intro {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .word-submission__intro .countdown {
+    flex-basis: auto;
+  }
+
+  .word-submission__layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .word-submission__fields {
+    grid-template-columns: 1fr;
+  }
+}

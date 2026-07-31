@@ -1,0 +1,11 @@
+/* A arte é quadrada (500x500) e a taça ocupa o miolo. */
+.trophy-badge {
+  width: clamp(64px, 14vw, 96px);
+  height: clamp(64px, 14vw, 96px);
+  margin: 0 auto;
+  pointer-events: none;
+}
+
+.trophy-badge svg {
+  display: block;
+}

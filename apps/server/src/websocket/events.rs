@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use crate::{
+    game::colors,
+    game::custom::{self, AfterVote, MAX_CUSTOM_WORDS_PER_PLAYER, MIN_CUSTOM_WORDS_PER_PLAYER},
     game::drawing::{append_chunk, validate_chunk, DRAW_EVENTS_PER_WINDOW, DRAW_WINDOW},
     models::{
         events::{ClientEvent, PublicRoom, RoomClosedReason, RoomSnapshot, SelfView, ServerEvent},
@@ -46,6 +48,7 @@ pub fn build_snapshot(room: &Room, player_id: &str) -> RoomSnapshot {
             leader_id: room.leader_id.clone(),
             settings: room.settings.clone(),
             round_number: room.round_number,
+            winner_ids: room.winner_ids.clone(),
         },
         players: room.public_players(),
         you: SelfView {
@@ -62,6 +65,8 @@ pub fn build_snapshot(room: &Room, player_id: &str) -> RoomSnapshot {
         chat: room.chat.iter().cloned().collect(),
         strokes,
         generation_error: room.generation_error.clone(),
+        word_submission: room.word_submission_view(player_id),
+        topic_vote: room.topic_vote_view(),
     }
 }
 
@@ -75,18 +80,43 @@ pub fn send_private_round_state(room: &Room, player_id: &str) {
     match round.phase {
         RoundPhase::Choosing => {
             if let Some(choice_ends_at) = round.choice_ends_at {
-                room.send_to(
-                    player_id,
-                    ServerEvent::RoundWordChoices {
-                        round_id: round.id.clone(),
-                        choices: round.word_choices.clone(),
-                        choice_ends_at,
-                    },
-                );
+                if let Some(colors_round) = round.colors.as_ref() {
+                    room.send_to(
+                        player_id,
+                        ServerEvent::RoundColorChoices {
+                            round_id: round.id.clone(),
+                            choices: colors_round.target_options,
+                            selection_ends_at: choice_ends_at,
+                        },
+                    );
+                } else {
+                    room.send_to(
+                        player_id,
+                        ServerEvent::RoundWordChoices {
+                            round_id: round.id.clone(),
+                            choices: round.word_choices.clone(),
+                            choice_ends_at,
+                        },
+                    );
+                }
             }
         }
-        RoundPhase::Drawing => {
-            if let Some(word) = round.word.clone() {
+        RoundPhase::Starting | RoundPhase::Drawing => {
+            if let Some(colors_round) = round.colors.as_ref() {
+                if let Some(target) = colors_round.selected_target {
+                    room.send_to(
+                        player_id,
+                        ServerEvent::RoundColorPalette {
+                            round_id: round.id.clone(),
+                            selected_target_color: target,
+                            allowed_drawing_color: colors_round.allowed_drawing_color,
+                            palette: colors::palette(colors_round.allowed_drawing_color)
+                                .map(str::to_string),
+                            auto_selected: false,
+                        },
+                    );
+                }
+            } else if let Some(word) = round.word.clone() {
                 room.send_to(
                     player_id,
                     ServerEvent::SecretWord {
@@ -204,9 +234,53 @@ fn dispatch(
             }
         }
 
+        ClientEvent::ChooseTargetColor {
+            round_id,
+            choice_index,
+        } => {
+            if let Err((code, message)) =
+                colors::choose_target_color(room, player_id, &round_id, choice_index)
+            {
+                deny(room, player_id, code, message);
+            }
+        }
+
         ClientEvent::RequestHint { round_id } => {
             if let Err((code, message)) = state_machine::request_hint(room, player_id, &round_id) {
                 deny(room, player_id, code, message);
+            }
+        }
+
+        ClientEvent::SubmitCustomWords { words } => {
+            if let Err((code, message)) = custom::submit_words(room, player_id, words) {
+                deny(room, player_id, code, &message);
+            }
+        }
+
+        ClientEvent::SetPreparationReady { words } => {
+            if let Err((code, message)) = custom::submit_words(room, player_id, words) {
+                deny(room, player_id, code, &message);
+            } else {
+                match custom::set_ready(room, player_id) {
+                    Ok(true) => {
+                        if custom::finish_word_submission(room) {
+                            state_machine::begin_round(room);
+                        }
+                    }
+                    Ok(false) => {}
+                    Err((code, message)) => deny(room, player_id, code, &message),
+                }
+            }
+        }
+
+        ClientEvent::SubmitTopicVote { round_id, report } => {
+            match custom::submit_topic_vote(room, player_id, &round_id, report) {
+                Ok(true) => match custom::finalize_topic_vote(room) {
+                    AfterVote::NextRound => state_machine::begin_round(room),
+                    AfterVote::EndGame => state_machine::end_game(room),
+                },
+                Ok(false) => {}
+                Err((code, message)) => deny(room, player_id, code, message),
             }
         }
 
@@ -250,13 +324,30 @@ fn dispatch(
                 }
             };
 
+            let validated_color = if room.is_colors() {
+                match room
+                    .round
+                    .as_ref()
+                    .map(|round| colors::validate_drawing_color(round, &color, tool))
+                {
+                    Some(Ok(color)) => color,
+                    Some(Err((code, message))) => {
+                        deny(room, player_id, code, message);
+                        return Vec::new();
+                    }
+                    None => return Vec::new(),
+                }
+            } else {
+                color
+            };
+
             let round_id = match room.round.as_mut() {
                 Some(round) => {
                     let result = append_chunk(
                         &mut round.strokes,
                         &mut round.total_points,
                         &stroke_id,
-                        &color,
+                        &validated_color,
                         width,
                         tool,
                         sanitized.clone(),
@@ -276,7 +367,7 @@ fn dispatch(
                 ServerEvent::DrawStrokeBroadcast {
                     round_id,
                     stroke_id,
-                    color,
+                    color: validated_color,
                     width,
                     tool,
                     points: sanitized,
@@ -373,11 +464,48 @@ fn dispatch(
                 return Vec::new();
             }
 
+            let mut prefetch_after_update = false;
+            if let Some(value) = settings.game_mode {
+                if value != room.settings.game_mode {
+                    room.settings.game_mode = value;
+                    room.custom_game = None;
+                    room.colors_game = None;
+                    room.word_queue.clear();
+                    room.used_words.clear();
+                    room.used_words_normalized.clear();
+                    room.generation_id += 1;
+                    room.word_generation_pending = false;
+                    room.generation_retry_at = None;
+                    room.generation_error = None;
+                    prefetch_after_update = room.uses_ai_words();
+                }
+            }
+            if let Some(value) = settings.max_words_per_player {
+                if !(MIN_CUSTOM_WORDS_PER_PLAYER..=MAX_CUSTOM_WORDS_PER_PLAYER).contains(&value) {
+                    deny(
+                        room,
+                        player_id,
+                        "invalid_max_words",
+                        "O máximo de palavras deve ficar entre 1 e 10.",
+                    );
+                    return Vec::new();
+                }
+                room.settings.custom.max_words_per_player = value;
+            }
             if let Some(value) = settings.max_players {
                 room.settings.max_players =
                     value.clamp(room.players.len().max(2), state.config.max_players_per_room);
             }
             if let Some(value) = settings.score_target {
+                if !room.uses_ai_words() && !(30..=500).contains(&value) {
+                    deny(
+                        room,
+                        player_id,
+                        "invalid_score_target",
+                        "A pontuação máxima deve ficar entre 30 e 500.",
+                    );
+                    return Vec::new();
+                }
                 room.settings.score_target = value.clamp(30, 500);
             }
             if let Some(value) = settings.round_duration_seconds {
@@ -393,6 +521,11 @@ fn dispatch(
             room.touch();
             let updated = room.settings.clone();
             room.broadcast(ServerEvent::RoomSettingsUpdated { settings: updated });
+            if prefetch_after_update {
+                if let Some(effect) = state_machine::prefetch_words(room) {
+                    return vec![effect];
+                }
+            }
         }
 
         ClientEvent::ContinueGame { mode, theme } => {
@@ -434,6 +567,7 @@ mod tests {
     use super::*;
     use crate::{
         config::Config,
+        models::room::GameMode,
         models::room::{DrawTool, Point},
         rooms::manager::CreateRoomInput,
     };
@@ -448,6 +582,8 @@ mod tests {
                 nickname: "Lider".into(),
                 room_name: "Sala".into(),
                 theme: "Animais".into(),
+                game_mode: GameMode::Classic,
+                max_words_per_player: 3,
                 max_players: 8,
                 score_target: 120,
                 round_duration_seconds: 60,
@@ -606,5 +742,161 @@ mod tests {
             .count();
 
         assert_eq!(sent, CHAT_LIMIT as usize, "o excedente deve ser descartado");
+    }
+
+    #[tokio::test]
+    async fn custom_words_are_visible_only_in_the_owners_preparation_snapshot() {
+        let (state, room_id, leader, guest) = setup();
+        let shared = state.rooms.get(&room_id).expect("sala existe");
+        let mut room = shared.lock();
+        room.settings.game_mode = GameMode::Custom;
+        state_machine::start_game(&mut room);
+        custom::submit_words(&mut room, &leader, vec!["Aldia".into()]).expect("palavra");
+
+        let owner_json = serde_json::to_string(&build_snapshot(&room, &leader)).expect("snapshot");
+        let guest_json = serde_json::to_string(&build_snapshot(&room, &guest)).expect("snapshot");
+
+        assert!(owner_json.contains("Aldia"));
+        assert!(!guest_json.contains("Aldia"));
+        assert!(!guest_json.contains("shuffledWords"));
+    }
+
+    #[tokio::test]
+    async fn custom_ready_events_start_the_first_round_authoritatively() {
+        let (state, room_id, leader, guest) = setup();
+        {
+            let shared = state.rooms.get(&room_id).expect("sala existe");
+            shared.lock().settings.game_mode = GameMode::Custom;
+        }
+        handle_client_event(&state, &room_id, &leader, ClientEvent::StartGame);
+        handle_client_event(
+            &state,
+            &room_id,
+            &leader,
+            ClientEvent::SubmitCustomWords {
+                words: vec!["Aldia".into()],
+            },
+        );
+        handle_client_event(
+            &state,
+            &room_id,
+            &guest,
+            ClientEvent::SubmitCustomWords { words: vec![] },
+        );
+        handle_client_event(
+            &state,
+            &room_id,
+            &leader,
+            ClientEvent::SetPreparationReady {
+                words: vec!["Aldia".into()],
+            },
+        );
+        handle_client_event(
+            &state,
+            &room_id,
+            &guest,
+            ClientEvent::SetPreparationReady { words: vec![] },
+        );
+
+        let shared = state.rooms.get(&room_id).expect("sala existe");
+        let room = shared.lock();
+        assert_eq!(room.status, RoomStatus::Playing);
+        assert_eq!(room.drawer_id(), Some(&leader));
+        assert_eq!(room.round_number, 1);
+    }
+
+    #[tokio::test]
+    async fn colors_options_and_palette_are_private_to_the_drawer() {
+        let (state, room_id, leader, guest) = setup();
+        let shared = state.rooms.get(&room_id).expect("sala existe");
+        let mut room = shared.lock();
+        room.settings.game_mode = GameMode::Colors;
+        let (leader_tx, mut leader_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (guest_tx, mut guest_rx) = tokio::sync::mpsc::unbounded_channel();
+        room.player_mut(&leader).expect("líder").sink = Some(leader_tx);
+        room.player_mut(&guest).expect("convidado").sink = Some(guest_tx);
+
+        state_machine::start_game(&mut room);
+
+        let leader_events: Vec<_> = std::iter::from_fn(|| leader_rx.try_recv().ok()).collect();
+        let guest_events: Vec<_> = std::iter::from_fn(|| guest_rx.try_recv().ok()).collect();
+        assert!(leader_events
+            .iter()
+            .any(|event: &String| event.contains("\"type\":\"round.color_choices\"")));
+        assert!(!guest_events
+            .iter()
+            .any(|event: &String| event.contains("\"targetColorOptions\"")));
+
+        let guest_snapshot =
+            serde_json::to_string(&build_snapshot(&room, &guest)).expect("snapshot");
+        assert!(!guest_snapshot.contains("targetOptions"));
+        assert!(!guest_snapshot.contains("allowedDrawingColor"));
+
+        let round_id = room.round.as_ref().expect("rodada").id.clone();
+        colors::choose_target_color(&mut room, &leader, &round_id, 0).expect("cor");
+        let private_palette = std::iter::from_fn(|| leader_rx.try_recv().ok())
+            .find(|event| event.contains("\"type\":\"round.color_palette\""))
+            .expect("paleta privada");
+        assert!(private_palette.contains("\"palette\""));
+        assert!(!std::iter::from_fn(|| guest_rx.try_recv().ok())
+            .any(|event| event.contains("\"type\":\"round.color_palette\"")));
+    }
+
+    #[tokio::test]
+    async fn colors_canvas_accepts_only_the_authorized_palette() {
+        let (state, room_id, leader, guest) = setup();
+        {
+            let shared = state.rooms.get(&room_id).expect("sala existe");
+            shared.lock().settings.game_mode = GameMode::Colors;
+        }
+        handle_client_event(&state, &room_id, &leader, ClientEvent::StartGame);
+        let (round_id, allowed_color) = {
+            let shared = state.rooms.get(&room_id).expect("sala existe");
+            let room = shared.lock();
+            let round = room.round.as_ref().expect("rodada");
+            (
+                round.id.clone(),
+                colors::palette(
+                    round
+                        .colors
+                        .as_ref()
+                        .expect("estado Cores")
+                        .allowed_drawing_color,
+                )[0]
+                .to_string(),
+            )
+        };
+        handle_client_event(
+            &state,
+            &room_id,
+            &leader,
+            ClientEvent::ChooseTargetColor {
+                round_id,
+                choice_index: 0,
+            },
+        );
+
+        let stroke = |color: &str| ClientEvent::DrawStroke {
+            stroke_id: format!("stroke-{color}"),
+            color: color.into(),
+            width: 4.0,
+            tool: DrawTool::Pen,
+            points: vec![Point { x: 0.1, y: 0.1 }],
+        };
+        handle_client_event(&state, &room_id, &leader, stroke(&allowed_color));
+        handle_client_event(&state, &room_id, &leader, stroke("#123456"));
+        handle_client_event(
+            &state,
+            &room_id,
+            &leader,
+            stroke(&format!("{allowed_color}80")),
+        );
+        handle_client_event(&state, &room_id, &guest, stroke(&allowed_color));
+
+        let shared = state.rooms.get(&room_id).expect("sala existe");
+        let room = shared.lock();
+        let strokes = &room.round.as_ref().expect("rodada").strokes;
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].color, allowed_color);
     }
 }

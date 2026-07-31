@@ -77,11 +77,15 @@ export function useGameChatModel(props: GameChatProps) {
   }, [draft, props]);
 
   const placeholder = props.isDrawer
-    ? 'Você está desenhando — nada de entregar a palavra!'
+    ? props.answerKind === 'color'
+      ? 'Você está desenhando — nada de entregar a cor!'
+      : 'Você está desenhando — nada de entregar a palavra!'
     : props.hasGuessed
       ? 'Você já acertou. Converse à vontade.'
       : props.canGuess
-        ? 'Digite seu palpite...'
+        ? props.answerKind === 'color'
+          ? 'Digite o nome da cor...'
+          : 'Digite seu palpite...'
         : 'Mande uma mensagem...';
 
   const feedback = props.guessFeedback

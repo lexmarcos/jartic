@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useRoomConnection } from '../services/roomConnection/roomConnection.context';
@@ -21,8 +21,24 @@ export function useGameModel() {
   const round = snapshot?.round ?? null;
   const isDrawer = snapshot?.you.isDrawer ?? false;
   const status = snapshot?.room.status ?? 'waiting';
+  const gameMode = snapshot?.room.settings.gameMode ?? 'classic';
   const isResults = status === 'roundResults';
+  const isVoting = status === 'topicVote';
   const isChoosing = status === 'playing' && round?.phase === 'choosing';
+  const isStarting = status === 'playing' && round?.phase === 'starting';
+  const [isSubmittingColorChoice, setIsSubmittingColorChoice] = useState(false);
+  const colorChoicePendingRef = useRef(false);
+  useEffect(() => {
+    if (round?.phase !== 'choosing' || gameMode !== 'colors') {
+      colorChoicePendingRef.current = false;
+      setIsSubmittingColorChoice(false);
+    }
+  }, [gameMode, round?.id, round?.phase]);
+  useEffect(() => {
+    if (!connection.lastError) return;
+    colorChoicePendingRef.current = false;
+    setIsSubmittingColorChoice(false);
+  }, [connection.lastError]);
 
   const canGuess =
     status === 'playing' &&
@@ -52,6 +68,28 @@ export function useGameModel() {
     [connection, round],
   );
 
+  const handleChooseTargetColor = useCallback(
+    (choiceIndex: number) => {
+      if (
+        !round ||
+        round.phase !== 'choosing' ||
+        gameMode !== 'colors' ||
+        colorChoicePendingRef.current ||
+        connection.connection !== 'open'
+      ) {
+        return;
+      }
+      colorChoicePendingRef.current = true;
+      setIsSubmittingColorChoice(true);
+      connection.send({
+        type: 'choose_target_color',
+        roundId: round.id,
+        choiceIndex,
+      });
+    },
+    [connection, gameMode, round],
+  );
+
   const handleRequestHint = useCallback(() => {
     if (!round || round.phase !== 'drawing') return;
     connection.send({ type: 'request_hint', roundId: round.id });
@@ -63,12 +101,27 @@ export function useGameModel() {
     navigate('/', { replace: true });
   }, [connection, navigate]);
 
+  const topicVote = snapshot?.topicVote ?? null;
+  const hasRespondedToVote = Boolean(
+    topicVote?.respondedPlayerIds.includes(snapshot?.you.id ?? ''),
+  );
+  const [isSubmittingVote, setIsSubmittingVote] = useState(false);
+  useEffect(() => {
+    if (hasRespondedToVote || !topicVote) setIsSubmittingVote(false);
+  }, [hasRespondedToVote, topicVote]);
+
+  const handleSubmitTopicVote = useCallback(() => {
+    if (!topicVote || hasRespondedToVote || isSubmittingVote) return;
+    setIsSubmittingVote(true);
+    connection.send({ type: 'submit_topic_vote', roundId: topicVote.roundId, report: true });
+  }, [connection, hasRespondedToVote, isSubmittingVote, topicVote]);
+
   const timer = (() => {
-    if (isResults) {
+    if (isResults || isVoting) {
       return {
-        endsAt: snapshot?.phaseEndsAt ?? null,
+        endsAt: topicVote?.endsAt ?? snapshot?.phaseEndsAt ?? null,
         total: RESULTS_TOTAL_SECONDS,
-        label: 'Próxima rodada em',
+        label: isVoting ? 'Votação termina em' : 'Próxima rodada em',
       };
     }
     if (round?.phase === 'choosing') {
@@ -76,6 +129,13 @@ export function useGameModel() {
         endsAt: round.choiceEndsAt ?? null,
         total: CHOICE_TOTAL_SECONDS,
         label: 'Escolhendo',
+      };
+    }
+    if (round?.phase === 'starting') {
+      return {
+        endsAt: round.choiceEndsAt ?? null,
+        total: CHOICE_TOTAL_SECONDS,
+        label: 'Rodada começa em',
       };
     }
     if (round) {
@@ -107,13 +167,25 @@ export function useGameModel() {
     isDrawer,
     canGuess,
     isResults,
+    isVoting,
     isChoosing,
+    isStarting,
     wordDisplay,
     hintDisplay,
     wordChoices:
-      isDrawer && connection.wordChoices?.roundId === round?.id
+      gameMode !== 'colors' && isDrawer && connection.wordChoices?.roundId === round?.id
         ? (connection.wordChoices?.choices ?? null)
         : null,
+    colorChoices:
+      gameMode === 'colors' && isDrawer && connection.colorChoices?.roundId === round?.id
+        ? (connection.colorChoices?.choices ?? null)
+        : null,
+    colorRound:
+      gameMode === 'colors' && isDrawer && connection.colorPalette?.roundId === round?.id
+        ? connection.colorPalette
+        : null,
+    isSubmittingColorChoice,
+    gameMode,
     canRequestHint,
     hintsUsed,
     maxHints: connection.maxHints,
@@ -122,7 +194,12 @@ export function useGameModel() {
     handleSendMessage,
     handleKick,
     handleChooseWord,
+    handleChooseTargetColor,
     handleRequestHint,
+    topicVote,
+    hasRespondedToVote,
+    isSubmittingVote,
+    handleSubmitTopicVote,
     handleLeave,
   };
 }

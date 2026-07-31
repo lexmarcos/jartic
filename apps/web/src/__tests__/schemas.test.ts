@@ -17,9 +17,11 @@ describe('schemas de entrada', () => {
   it('exige um tema na criação da sala', () => {
     const base = {
       nickname: 'Suel',
+      gameMode: 'classic' as const,
       theme: 'Bosses de Dark Souls 2',
       maxPlayers: 8,
       scoreTarget: 120,
+      maxWordsPerPlayer: 3,
       roundDurationSeconds: 90,
       isPublic: true,
       allowJoinInProgress: false,
@@ -31,6 +33,24 @@ describe('schemas de entrada', () => {
     expect(createRoomSchema.safeParse({ ...base, nickname: 'a' }).success).toBe(false);
   });
 
+  it('usa Cores como assunto fixo sem exigir tema no modo Cores', () => {
+    const result = createRoomSchema.safeParse({
+      nickname: 'Suel',
+      gameMode: 'colors',
+      theme: '  ',
+      maxPlayers: 8,
+      scoreTarget: 120,
+      maxWordsPerPlayer: 3,
+      roundDurationSeconds: 90,
+      isPublic: true,
+      allowJoinInProgress: false,
+      language: 'pt-BR',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.theme).toBe('Cores');
+  });
+
   it('deriva o nome da sala a partir do apelido', () => {
     expect(roomNameFor('  Suelzito ')).toBe('Sala do Suelzito');
   });
@@ -38,9 +58,11 @@ describe('schemas de entrada', () => {
   it('mantém a duração da rodada dentro dos limites do servidor', () => {
     const base = {
       nickname: 'Suel',
+      gameMode: 'classic' as const,
       theme: 'Animais',
       maxPlayers: 8,
       scoreTarget: 120,
+      maxWordsPerPlayer: 3,
       isPublic: true,
       allowJoinInProgress: false,
       language: 'pt-BR' as const,
@@ -60,8 +82,10 @@ describe('schemas de entrada', () => {
   it('mantém a meta de pontos entre 30 e 500', () => {
     const base = {
       nickname: 'Suel',
+      gameMode: 'classic' as const,
       theme: 'Animais',
       maxPlayers: 8,
+      maxWordsPerPlayer: 3,
       roundDurationSeconds: 90,
       isPublic: true,
       allowJoinInProgress: false,
@@ -71,6 +95,48 @@ describe('schemas de entrada', () => {
     expect(createRoomSchema.safeParse({ ...base, scoreTarget: 29 }).success).toBe(false);
     expect(createRoomSchema.safeParse({ ...base, scoreTarget: 120 }).success).toBe(true);
     expect(createRoomSchema.safeParse({ ...base, scoreTarget: 501 }).success).toBe(false);
+  });
+
+  it('aceita Clássico, Custom e Cores e limita as palavras', () => {
+    const base = {
+      nickname: 'Suel',
+      theme: 'Bosses de Dark Souls 2',
+      maxPlayers: 8,
+      scoreTarget: 120,
+      roundDurationSeconds: 90,
+      isPublic: true,
+      allowJoinInProgress: false,
+      language: 'pt-BR' as const,
+    };
+
+    expect(
+      createRoomSchema.safeParse({
+        ...base,
+        gameMode: 'classic',
+        maxWordsPerPlayer: 3,
+      }).success,
+    ).toBe(true);
+    expect(
+      createRoomSchema.safeParse({
+        ...base,
+        gameMode: 'colors',
+        maxWordsPerPlayer: 3,
+      }).success,
+    ).toBe(true);
+    expect(
+      createRoomSchema.safeParse({
+        ...base,
+        gameMode: 'custom',
+        maxWordsPerPlayer: 10,
+      }).success,
+    ).toBe(true);
+    expect(
+      createRoomSchema.safeParse({
+        ...base,
+        gameMode: 'custom',
+        maxWordsPerPlayer: 11,
+      }).success,
+    ).toBe(false);
   });
 
   it('valida o tema novo do modal de continuação', () => {
@@ -164,5 +230,106 @@ describe('protocolo do servidor', () => {
       }),
     );
     expect(hint?.type).toBe('round.hint');
+  });
+
+  it('decodifica seleção e paleta privadas do modo Cores', () => {
+    const choices = parseServerEvent(
+      JSON.stringify({
+        type: 'round.color_choices',
+        eventId: 'colors-1',
+        timestamp: 1,
+        roundId: 'r1',
+        choices: ['red', 'yellow'],
+        selectionEndsAt: 10_000,
+      }),
+    );
+    expect(choices?.type).toBe('round.color_choices');
+
+    const palette = parseServerEvent(
+      JSON.stringify({
+        type: 'round.color_palette',
+        eventId: 'colors-2',
+        timestamp: 2,
+        roundId: 'r1',
+        selectedTargetColor: 'red',
+        allowedDrawingColor: 'purple',
+        palette: ['#E9D5FF', '#C084FC', '#A855F7', '#7E22CE', '#581C87'],
+        autoSelected: false,
+      }),
+    );
+    expect(palette?.type).toBe('round.color_palette');
+
+    const malformed = parseServerEvent(
+      JSON.stringify({
+        type: 'round.color_palette',
+        eventId: 'colors-3',
+        timestamp: 3,
+        roundId: 'r1',
+        selectedTargetColor: 'red',
+        allowedDrawingColor: 'purple',
+        palette: ['#E9D5FF'],
+        autoSelected: false,
+      }),
+    );
+    expect(malformed).toBeNull();
+  });
+
+  it('aceita a prévia Custom como fase oficial da rodada', () => {
+    const preview = parseServerEvent(
+      JSON.stringify({
+        type: 'round.started',
+        eventId: 'preview',
+        timestamp: 1,
+        serverTime: 1,
+        round: {
+          id: 'r1',
+          number: 1,
+          drawerId: 'p1',
+          drawerName: 'Suel',
+          phase: 'starting',
+          choiceEndsAt: 10_000,
+          durationSeconds: 60,
+          correctCount: 0,
+        },
+        players: [],
+      }),
+    );
+
+    expect(preview?.type).toBe('round.started');
+    if (preview?.type === 'round.started') {
+      expect(preview.round.phase).toBe('starting');
+      expect(preview.round).not.toHaveProperty('word');
+    }
+  });
+
+  it('decodifica preparação e votação sem aceitar listas públicas de palavras', () => {
+    const preparation = parseServerEvent(
+      JSON.stringify({
+        type: 'word_submission.updated',
+        eventId: 'e5',
+        timestamp: 3,
+        serverTime: 3,
+        players: [
+          {
+            playerId: 'p1',
+            nickname: 'Suel',
+            status: 'ready',
+            wordCount: 2,
+          },
+        ],
+      }),
+    );
+    expect(preparation?.type).toBe('word_submission.updated');
+
+    const invalidLeak = parseServerEvent(
+      JSON.stringify({
+        type: 'topic_vote.updated',
+        eventId: 'e6',
+        timestamp: 4,
+        serverTime: 4,
+        vote: { words: ['Aldia', 'Vendrick'] },
+      }),
+    );
+    expect(invalidLeak).toBeNull();
   });
 });

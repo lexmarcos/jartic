@@ -8,7 +8,9 @@ import { LobbyPage } from '../lobby';
 import { Podium } from '../podium';
 import { RoomClosedPage } from '../roomClosed';
 import { RoomConnectionProvider } from '../services/roomConnection';
+import { WordSubmissionPage } from '../wordSubmission';
 import { useRoomSessionModel, useRoomStageModel } from './room.model';
+import { useRoomSounds } from './room.sounds';
 import { RoomJoinView } from './room.view';
 
 /** Casca da sala: garante sessão e monta a conexão em tempo real. */
@@ -43,6 +45,7 @@ export function RoomViewModel() {
 function RoomStageViewModel() {
   const model = useRoomStageModel();
   const { connection } = model;
+  useRoomSounds(connection);
 
   useEffect(() => {
     if (!connection.lastError) return;
@@ -90,12 +93,16 @@ function RoomStageViewModel() {
       ) : null}
 
       {model.stage === 'lobby' ? <LobbyPage /> : null}
+      {model.stage === 'wordSubmission' ? <WordSubmissionPage /> : null}
       {model.stage === 'game' ? <GamePage /> : null}
 
       {model.stage === 'podium' && connection.snapshot ? (
         <main className="shell stack">
           <Podium
             podium={connection.gameResult?.podium ?? []}
+            winnerIds={
+              connection.gameResult?.winnerIds ?? connection.snapshot.room.winnerIds
+            }
             scoreboard={connection.gameResult?.scoreboard ?? connection.snapshot.scoreboard}
             currentPlayerId={connection.snapshot.you.id}
             isLeader={connection.snapshot.you.isLeader}
@@ -111,6 +118,7 @@ function RoomStageViewModel() {
       <ContinueRoomModal
         open={model.continueModalOpen}
         currentTheme={connection.snapshot?.room.theme ?? ''}
+        canChangeTheme={connection.snapshot?.room.settings.gameMode !== 'colors'}
         onCancel={model.handleCloseContinueModal}
         onConfirm={model.handleConfirmContinue}
       />
