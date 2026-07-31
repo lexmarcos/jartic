@@ -5,15 +5,19 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ConnectionBanner } from '../shared/components/connectionBanner';
 import { ContinueRoomModal } from '../continueRoomModal';
+import { defaultCreateRoomForm } from '../createRoom/createRoom.schema';
+import { CreateRoomView } from '../createRoom/createRoom.view';
 import { GameCanvasView } from '../gameCanvas/gameCanvas.view';
 import { DRAW_TOOLS, PALETTE } from '../gameCanvas/gameCanvas.types';
 import { GameChat } from '../gameChat';
 import { HomeView } from '../home/home.view';
 import { PlayerList } from '../playerList';
+import { Podium } from '../podium';
 import { Countdown } from '../shared/components/countdown';
 import { Toast, ToastViewport } from '../shared/components/toast';
 import type { RoomListItem } from '../services/api/rooms';
 import type { PublicPlayer } from '../services/protocol/events';
+import { WordSubmissionView } from '../wordSubmission/wordSubmission.view';
 import { createRef } from 'react';
 
 function renderWithRouter(ui: React.ReactElement) {
@@ -30,6 +34,8 @@ const room = (overrides: Partial<RoomListItem> = {}): RoomListItem => ({
   playerCount: 2,
   maxPlayers: 8,
   joinable: true,
+  gameMode: 'classic',
+  custom: { maxWordsPerPlayer: 3, wordSubmissionDurationSeconds: 60 },
   scoreTarget: 120,
   roundDurationSeconds: 90,
   allowJoinInProgress: false,
@@ -86,6 +92,112 @@ describe('HomeView', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Entrar' })).toBeDisabled();
+  });
+});
+
+describe('CreateRoomView', () => {
+  const createProps = {
+    form: defaultCreateRoomForm,
+    errors: {},
+    submitError: null,
+    isSubmitting: false,
+    themeSuggestions: [],
+    roomNamePreview: null,
+    onFieldChange: vi.fn(),
+    onPickSuggestion: vi.fn(),
+    onSubmit: vi.fn(),
+    onCancel: vi.fn(),
+  };
+
+  it('oferece Clássico e Custom e revela as configurações Custom', () => {
+    const { rerender } = renderWithRouter(<CreateRoomView {...createProps} />);
+    expect(screen.getByRole('radio', { name: 'Clássico' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Custom' })).not.toBeChecked();
+    expect(
+      screen.queryByRole('slider', { name: 'Máximo de palavras por jogador' }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <CreateRoomView
+          {...createProps}
+          form={{ ...defaultCreateRoomForm, gameMode: 'custom' }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('radio', { name: 'Custom' })).toBeChecked();
+    expect(
+      screen.getByRole('slider', { name: 'Máximo de palavras por jogador' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('slider', { name: 'Pontuação máxima da partida' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('WordSubmissionView', () => {
+  it('mostra assunto, prazo, campos e status de prontidão', () => {
+    renderWithRouter(
+      <WordSubmissionView
+        theme="Bosses de Dark Souls 2"
+        words={['Aldia', '', '']}
+        maxWords={3}
+        players={[
+          {
+            playerId: 'p1',
+            nickname: 'Suel',
+            status: 'ready',
+            wordCount: 1,
+          },
+          {
+            playerId: 'p2',
+            nickname: 'Jhow',
+            status: 'choosingWords',
+            wordCount: 0,
+          },
+        ]}
+        currentPlayerId="p1"
+        endsAt={Date.now() + 60_000}
+        serverOffsetMs={0}
+        isReady
+        isSaving={false}
+        isSubmittingReady={false}
+        connectionOpen
+        validationMessage={null}
+        onWordChange={vi.fn()}
+        onReady={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Bosses de Dark Souls 2')).toBeInTheDocument();
+    expect(screen.getAllByRole('textbox')).toHaveLength(3);
+    expect(screen.getByText('Pronto')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Você está pronto' })).toBeDisabled();
+  });
+});
+
+describe('Podium', () => {
+  it('apresenta todos os vencedores empatados', () => {
+    const scoreboard = [
+      { playerId: 'p1', nickname: 'Suel', score: 20, position: 1 },
+      { playerId: 'p2', nickname: 'Jhow', score: 20, position: 2 },
+    ];
+    render(
+      <Podium
+        podium={scoreboard}
+        winnerIds={['p1', 'p2']}
+        scoreboard={scoreboard}
+        currentPlayerId="p1"
+        isLeader={false}
+        isPreparing={false}
+        decisionEndsAt={Date.now() + 60_000}
+        serverOffsetMs={0}
+        onFinishRoom={vi.fn()}
+        onContinueRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Vencedores: Suel, Jhow');
   });
 });
 
@@ -189,6 +301,9 @@ describe('controles do quadro', () => {
     hintsUsed: 0,
     maxHints: 3,
     roundResult: null,
+    topicVote: null,
+    hasRespondedToVote: false,
+    isSubmittingVote: false,
     timerEndsAt: Date.now() + 30_000,
     timerTotalSeconds: 60,
     serverOffsetMs: 0,
@@ -209,6 +324,7 @@ describe('controles do quadro', () => {
     onClear: vi.fn(),
     onChooseWord: vi.fn(),
     onRequestHint: vi.fn(),
+    onSubmitTopicVote: vi.fn(),
     onPointerDown: vi.fn(),
     onPointerMove: vi.fn(),
     onPointerUp: vi.fn(),
@@ -272,6 +388,37 @@ describe('controles do quadro', () => {
     expect(screen.queryByRole('button', { name: 'Tucano' })).not.toBeInTheDocument();
   });
 
+  it('revela a palavra ao desenhista antes de liberar o quadro no Custom', () => {
+    const { rerender } = render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        isDrawer
+        roundPhase="starting"
+        drawerWord="Aldia"
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: /Lápis/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Prepare-se para desenharSeu desenho seráAldia',
+    );
+
+    rerender(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        isDrawer={false}
+        roundPhase="starting"
+        drawerWord={null}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Jhow vai desenharO desenhista já recebeu a palavra',
+    );
+    expect(screen.queryByText('Aldia')).not.toBeInTheDocument();
+  });
+
   it('mostra a dica no topo e permite pedi-la antes do primeiro acerto', async () => {
     const onRequestHint = vi.fn();
     render(
@@ -314,6 +461,52 @@ describe('controles do quadro', () => {
     );
 
     expect(screen.getByRole('status')).toHaveTextContent('A resposta era:robô');
+  });
+
+  it('abre a votação Custom e impede uma segunda resposta local', async () => {
+    const onSubmitTopicVote = vi.fn();
+    const topicVote = {
+      roundId: 'round-1',
+      accusedPlayerId: 'p1',
+      accusedPlayerName: 'Jhow',
+      word: 'Aldia',
+      drawerPoints: 8,
+      hits: [],
+      reportCount: 1,
+      responseCount: 1,
+      eligibleVoterCount: 3,
+      requiredReports: 2,
+      respondedPlayerIds: ['p2'],
+      endsAt: 10_000,
+    };
+    const { rerender } = render(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        topicVote={topicVote}
+        onSubmitTopicVote={onSubmitTopicVote}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Denunciar desenho por fugir do assunto' }),
+    );
+    expect(onSubmitTopicVote).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Não denunciar' })).not.toBeInTheDocument();
+
+    rerender(
+      <GameCanvasView
+        {...canvasProps}
+        canDraw={false}
+        topicVote={{ ...topicVote, respondedPlayerIds: ['p1', 'p2'] }}
+        hasRespondedToVote
+        onSubmitTopicVote={onSubmitTopicVote}
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Denunciar desenho por fugir do assunto' }),
+    ).toBeDisabled();
+    expect(screen.getByText('Denúncia registrada.')).toBeInTheDocument();
   });
 });
 

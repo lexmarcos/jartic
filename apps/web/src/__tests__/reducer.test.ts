@@ -17,6 +17,8 @@ function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
       statusLabel: 'Aguardando jogadores',
       leaderId: 'p1',
       settings: {
+        gameMode: 'classic',
+        custom: { maxWordsPerPlayer: 3, wordSubmissionDurationSeconds: 60 },
         maxPlayers: 8,
         scoreTarget: 120,
         roundDurationSeconds: 90,
@@ -25,6 +27,7 @@ function snapshot(overrides: Partial<RoomSnapshot> = {}): RoomSnapshot {
         language: 'pt-BR',
       },
       roundNumber: 0,
+      winnerIds: [],
     },
     players: [],
     you: { id: 'p1', nickname: 'Suel', isLeader: true, isDrawer: false, hasGuessed: false },
@@ -243,6 +246,7 @@ describe('roomReducer', () => {
         eventId: 'e2',
         timestamp: 2,
         winnerId: 'p1',
+        winnerIds: ['p1'],
         podium: [{ playerId: 'p1', nickname: 'Suel', score: 900, position: 1 }],
         scoreboard: [{ playerId: 'p1', nickname: 'Suel', score: 900, position: 1 }],
         decisionEndsAt: 60000,
@@ -254,6 +258,107 @@ describe('roomReducer', () => {
     expect(state.snapshot?.phaseEndsAt).toBe(60000);
     expect(state.gameResult?.podium).toHaveLength(1);
     expect(state.gameResult?.winnerId).toBe('p1');
+  });
+
+  it('acompanha a preparação oficial e remove as palavras no início', () => {
+    const submission = {
+      endsAt: 60_000,
+      maxWordsPerPlayer: 3,
+      players: [
+        {
+          playerId: 'p1',
+          nickname: 'Suel',
+          status: 'choosingWords' as const,
+          wordCount: 1,
+        },
+      ],
+      yourWords: ['Aldia'],
+    };
+    const preparing = apply(
+      initialRoomState,
+      { type: 'room.snapshot', eventId: 'p0', timestamp: 1, snapshot: snapshot() },
+      {
+        type: 'word_submission.started',
+        eventId: 'p1',
+        timestamp: 2,
+        submission,
+        serverTime: 2,
+      },
+    );
+    expect(preparing.snapshot?.room.status).toBe('wordSubmission');
+    expect(preparing.snapshot?.wordSubmission?.yourWords).toEqual(['Aldia']);
+
+    const started = apply(preparing, {
+      type: 'game.started',
+      eventId: 'p2',
+      timestamp: 3,
+      scoreTarget: 120,
+      serverTime: 3,
+    });
+    expect(started.snapshot?.wordSubmission).toBeUndefined();
+  });
+
+  it('sincroniza votos e aceita correção para placar negativo', () => {
+    const customSnapshot = snapshot({
+      room: {
+        ...snapshot().room,
+        status: 'topicVote',
+        settings: { ...snapshot().room.settings, gameMode: 'custom' },
+      },
+    });
+    const vote = {
+      roundId: 'r1',
+      accusedPlayerId: 'p1',
+      accusedPlayerName: 'Suel',
+      word: 'Aldia',
+      drawerPoints: 8,
+      hits: [],
+      reportCount: 2,
+      responseCount: 2,
+      eligibleVoterCount: 3,
+      requiredReports: 2,
+      respondedPlayerIds: ['p1', 'p2'],
+      endsAt: 8_000,
+    };
+    const voting = apply(
+      initialRoomState,
+      { type: 'room.snapshot', eventId: 'v0', timestamp: 1, snapshot: customSnapshot },
+      {
+        type: 'topic_vote.started',
+        eventId: 'v1',
+        timestamp: 2,
+        vote,
+        serverTime: 2,
+      },
+      {
+        type: 'score.corrected',
+        eventId: 'v2',
+        timestamp: 3,
+        roundId: 'r1',
+        drawerId: 'p1',
+        drawerName: 'Suel',
+        removedPoints: 8,
+        penaltyPoints: 10,
+        resultingScore: -10,
+        scoreboard: [{ playerId: 'p1', nickname: 'Suel', score: -10, position: 1 }],
+        players: [
+          {
+            id: 'p1',
+            nickname: 'Suel',
+            score: -10,
+            roundScore: -10,
+            connected: true,
+            isLeader: true,
+            isDrawing: false,
+            hasGuessed: false,
+          },
+        ],
+      },
+    );
+
+    expect(voting.snapshot?.topicVote?.reportCount).toBe(2);
+    expect(voting.snapshot?.scoreboard[0].score).toBe(-10);
+    expect(voting.notice).toMatch(/penalidade de 10/);
   });
 
   it('guarda opções somente para o desenhista da rodada de escolha', () => {
@@ -311,6 +416,46 @@ describe('roomReducer', () => {
       },
     );
     expect(asGuesser.wordChoices).toBeNull();
+  });
+
+  it('guarda a palavra privada durante a prévia Custom', () => {
+    const previewRound = {
+      ...round,
+      phase: 'starting' as const,
+      wordPattern: undefined,
+      wordLength: undefined,
+      endsAt: undefined,
+      choiceEndsAt: 10_000,
+    };
+    const state = apply(
+      initialRoomState,
+      {
+        type: 'room.snapshot',
+        eventId: 'preview-snapshot',
+        timestamp: 1,
+        snapshot: snapshot({
+          you: {
+            id: 'p2',
+            nickname: 'Jhow',
+            isLeader: false,
+            isDrawer: true,
+            hasGuessed: false,
+          },
+          round: previewRound,
+        }),
+      },
+      {
+        type: 'round.secret_word',
+        eventId: 'preview-word',
+        timestamp: 2,
+        roundId: 'r1',
+        word: 'Aldia',
+        maxHints: 3,
+      },
+    );
+
+    expect(state.secretWord).toBe('Aldia');
+    expect(state.snapshot?.round?.phase).toBe('starting');
   });
 
   it('remove informações privadas e cria aviso quando a escolha expira', () => {

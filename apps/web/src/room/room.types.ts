@@ -14,7 +14,13 @@ export type RoomJoinViewProps = {
   onGoHome: () => void;
 };
 
-export type RoomStage = 'loading' | 'lobby' | 'game' | 'podium' | 'closed';
+export type RoomStage =
+  | 'loading'
+  | 'lobby'
+  | 'wordSubmission'
+  | 'game'
+  | 'podium'
+  | 'closed';
 
 export type RoomStageViewProps = {
   stage: RoomStage;

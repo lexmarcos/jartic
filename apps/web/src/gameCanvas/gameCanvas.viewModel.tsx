@@ -20,6 +20,9 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       hintsUsed={props.hintsUsed}
       maxHints={props.maxHints}
       roundResult={props.roundResult}
+      topicVote={props.topicVote}
+      hasRespondedToVote={props.hasRespondedToVote}
+      isSubmittingVote={props.isSubmittingVote}
       timerEndsAt={props.timerEndsAt}
       timerTotalSeconds={props.timerTotalSeconds}
       serverOffsetMs={props.serverOffsetMs}
@@ -40,6 +43,7 @@ export function GameCanvasViewModel(props: GameCanvasProps) {
       onClear={model.handleClear}
       onChooseWord={props.onChooseWord}
       onRequestHint={props.onRequestHint}
+      onSubmitTopicVote={props.onSubmitTopicVote}
       onPointerDown={model.handlePointerDown}
       onPointerMove={model.handlePointerMove}
       onPointerUp={model.handlePointerUp}

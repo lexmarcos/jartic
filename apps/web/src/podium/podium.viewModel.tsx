@@ -9,6 +9,7 @@ export function PodiumViewModel(props: PodiumProps) {
     <PodiumView
       steps={model.steps}
       scoreboard={props.scoreboard}
+      winnerNames={model.winnerNames}
       currentPlayerId={props.currentPlayerId}
       isLeader={props.isLeader}
       isPreparing={props.isPreparing}

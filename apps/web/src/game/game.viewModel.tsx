@@ -32,12 +32,16 @@ export function GameViewModel() {
       messages={model.connection.chat}
       guessFeedback={model.connection.guessFeedback}
       roundResult={model.connection.roundResult}
+      topicVote={model.topicVote}
+      hasRespondedToVote={model.hasRespondedToVote}
+      isSubmittingVote={model.isSubmittingVote}
       chatDisabled={model.connection.connection !== 'open'}
       send={model.connection.send}
       subscribeToDrawing={model.connection.subscribeToDrawing}
       onSendMessage={model.handleSendMessage}
       onChooseWord={model.handleChooseWord}
       onRequestHint={model.handleRequestHint}
+      onSubmitTopicVote={model.handleSubmitTopicVote}
       onKick={model.handleKick}
       onLeave={model.handleLeave}
     />

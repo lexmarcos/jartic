@@ -28,6 +28,14 @@
   max-width: 340px;
 }
 
+.create-room__mode {
+  margin-bottom: 18px;
+}
+
+.create-room__mode-hint {
+  margin-top: 8px;
+}
+
 .create-room__settings {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

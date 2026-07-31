@@ -10,6 +10,12 @@ export function PodiumView(props: PodiumViewProps) {
     <section className="panel podium">
       <h2 className="panel__title panel__title--orange">Fim de partida!</h2>
 
+      {props.winnerNames.length > 1 ? (
+        <p className="notice notice--info" role="status">
+          Empate! Vencedores: {props.winnerNames.join(', ')}.
+        </p>
+      ) : null}
+
       <ol className="podium__steps">
         {props.steps.map((step) => (
           <li key={step.place} className={`podium__step ${step.heightClass}`}>

@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useRoomConnection } from '../services/roomConnection/roomConnection.context';
@@ -22,7 +22,9 @@ export function useGameModel() {
   const isDrawer = snapshot?.you.isDrawer ?? false;
   const status = snapshot?.room.status ?? 'waiting';
   const isResults = status === 'roundResults';
+  const isVoting = status === 'topicVote';
   const isChoosing = status === 'playing' && round?.phase === 'choosing';
+  const isStarting = status === 'playing' && round?.phase === 'starting';
 
   const canGuess =
     status === 'playing' &&
@@ -63,12 +65,30 @@ export function useGameModel() {
     navigate('/', { replace: true });
   }, [connection, navigate]);
 
+  const topicVote = snapshot?.topicVote ?? null;
+  const hasRespondedToVote = Boolean(
+    topicVote?.respondedPlayerIds.includes(snapshot?.you.id ?? ''),
+  );
+  const [isSubmittingVote, setIsSubmittingVote] = useState(false);
+  useEffect(() => {
+    if (hasRespondedToVote || !topicVote) setIsSubmittingVote(false);
+  }, [hasRespondedToVote, topicVote]);
+
+  const handleSubmitTopicVote = useCallback(
+    () => {
+      if (!topicVote || hasRespondedToVote || isSubmittingVote) return;
+      setIsSubmittingVote(true);
+      connection.send({ type: 'submit_topic_vote', roundId: topicVote.roundId, report: true });
+    },
+    [connection, hasRespondedToVote, isSubmittingVote, topicVote],
+  );
+
   const timer = (() => {
-    if (isResults) {
+    if (isResults || isVoting) {
       return {
-        endsAt: snapshot?.phaseEndsAt ?? null,
+        endsAt: topicVote?.endsAt ?? snapshot?.phaseEndsAt ?? null,
         total: RESULTS_TOTAL_SECONDS,
-        label: 'Próxima rodada em',
+        label: isVoting ? 'Votação termina em' : 'Próxima rodada em',
       };
     }
     if (round?.phase === 'choosing') {
@@ -76,6 +96,13 @@ export function useGameModel() {
         endsAt: round.choiceEndsAt ?? null,
         total: CHOICE_TOTAL_SECONDS,
         label: 'Escolhendo',
+      };
+    }
+    if (round?.phase === 'starting') {
+      return {
+        endsAt: round.choiceEndsAt ?? null,
+        total: CHOICE_TOTAL_SECONDS,
+        label: 'Rodada começa em',
       };
     }
     if (round) {
@@ -107,7 +134,9 @@ export function useGameModel() {
     isDrawer,
     canGuess,
     isResults,
+    isVoting,
     isChoosing,
+    isStarting,
     wordDisplay,
     hintDisplay,
     wordChoices:
@@ -123,6 +152,10 @@ export function useGameModel() {
     handleKick,
     handleChooseWord,
     handleRequestHint,
+    topicVote,
+    hasRespondedToVote,
+    isSubmittingVote,
+    handleSubmitTopicVote,
     handleLeave,
   };
 }

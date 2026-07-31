@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { request } from '../http/client';
-import { roomStatusSchema } from '../protocol/events';
+import {
+  customGameSettingsSchema,
+  gameModeSchema,
+  roomStatusSchema,
+  type GameMode,
+} from '../protocol/events';
 
 export const roomListItemSchema = z.object({
   id: z.string(),
@@ -13,6 +18,8 @@ export const roomListItemSchema = z.object({
   playerCount: z.number(),
   maxPlayers: z.number(),
   joinable: z.boolean(),
+  gameMode: gameModeSchema,
+  custom: customGameSettingsSchema,
   scoreTarget: z.number(),
   roundDurationSeconds: z.number(),
   allowJoinInProgress: z.boolean(),
@@ -31,6 +38,8 @@ export type CreateRoomPayload = {
   nickname: string;
   roomName: string;
   theme: string;
+  gameMode: GameMode;
+  maxWordsPerPlayer: number;
   maxPlayers: number;
   scoreTarget: number;
   roundDurationSeconds: number;

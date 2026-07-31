@@ -57,6 +57,9 @@ export function GameView(props: GameViewProps) {
             hintsUsed={props.hintsUsed}
             maxHints={props.maxHints}
             roundResult={props.roundResult}
+            topicVote={props.topicVote}
+            hasRespondedToVote={props.hasRespondedToVote}
+            isSubmittingVote={props.isSubmittingVote}
             timerEndsAt={props.timerEndsAt}
             timerTotalSeconds={props.timerTotalSeconds}
             serverOffsetMs={props.serverOffsetMs}
@@ -64,6 +67,7 @@ export function GameView(props: GameViewProps) {
             subscribeToDrawing={props.subscribeToDrawing}
             onChooseWord={props.onChooseWord}
             onRequestHint={props.onRequestHint}
+            onSubmitTopicVote={props.onSubmitTopicVote}
           />
           <GameChat
             messages={props.messages}

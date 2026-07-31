@@ -98,8 +98,11 @@ export function useRoomStageModel() {
     if (!connection.snapshot) return 'loading';
 
     switch (status) {
+      case 'wordSubmission':
+        return 'wordSubmission';
       case 'playing':
       case 'roundResults':
+      case 'topicVote':
         return 'game';
       case 'gameResults':
         return 'podium';

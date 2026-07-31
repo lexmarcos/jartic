@@ -68,6 +68,10 @@ function ToolGlyph({ tool }: { tool: GameCanvasViewProps['tool'] }) {
 }
 
 export function GameCanvasView(props: GameCanvasViewProps) {
+  const isRoundResult = Boolean(props.roundResult || props.topicVote);
+  const resultWord = props.roundResult?.word ?? props.topicVote?.word ?? '';
+  const resultHits = props.roundResult?.hits ?? props.topicVote?.hits ?? [];
+
   return (
     <div className="game-canvas-root">
       {props.canDraw ? (
@@ -209,12 +213,16 @@ export function GameCanvasView(props: GameCanvasViewProps) {
         <h2 className="panel__title panel__title--orange">
           <span>Quadro</span>
           <span className="badge">
-            {props.roundResult
+            {isRoundResult
               ? 'Intervalo'
               : props.roundPhase === 'choosing'
                 ? props.isDrawer
                   ? 'Escolha uma palavra'
                   : `${props.drawerName ?? 'O desenhista'} está escolhendo`
+                : props.roundPhase === 'starting'
+                  ? props.isDrawer
+                    ? 'Prepare-se para desenhar'
+                    : `${props.drawerName ?? 'O desenhista'} vai desenhar`
                 : props.canDraw
                   ? 'Você está desenhando!'
                   : props.drawerName
@@ -260,7 +268,7 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               </div>
             ) : null}
 
-            {props.hintDisplay && !props.roundResult ? (
+            {props.hintDisplay && !isRoundResult ? (
               <div
                 className={`game-canvas__hint${
                   props.canDraw ? ' game-canvas__hint--with-word' : ''
@@ -273,7 +281,7 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               </div>
             ) : null}
 
-            {props.roundPhase === 'choosing' && !props.roundResult ? (
+            {props.roundPhase === 'choosing' && !isRoundResult ? (
               <div className="game-canvas__choice-overlay">
                 {props.isDrawer ? (
                   <div
@@ -314,21 +322,72 @@ export function GameCanvasView(props: GameCanvasViewProps) {
               </div>
             ) : null}
 
-            {props.roundResult ? (
+            {props.roundPhase === 'starting' && !isRoundResult ? (
+              <div className="game-canvas__choice-overlay">
+                {props.isDrawer ? (
+                  <div
+                    className="game-canvas__choice-card game-canvas__preview-card"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span className="game-canvas__choice-kicker">Sua vez de desenhar</span>
+                    <h3>Prepare-se para desenhar</h3>
+                    <span className="game-canvas__preview-label">Seu desenho será</span>
+                    <strong className="game-canvas__preview-word">
+                      {props.drawerWord || 'Carregando sua palavra...'}
+                    </strong>
+                    <small>O quadro será liberado após 10 segundos.</small>
+                  </div>
+                ) : (
+                  <div
+                    className="game-canvas__choice-card game-canvas__choice-card--waiting"
+                    role="status"
+                  >
+                    <span className="game-canvas__choice-kicker">Próxima rodada</span>
+                    <h3>{props.drawerName ?? 'O desenhista'} vai desenhar</h3>
+                    <p>O desenhista já recebeu a palavra. Prepare o palpite!</p>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {isRoundResult ? (
               <div className="game-canvas__result" role="status" aria-live="polite">
                 <div className="game-canvas__result-card">
                   <span className="game-canvas__result-kicker">Intervalo</span>
                   <span className="game-canvas__result-subtitle">A resposta era:</span>
-                  <strong className="game-canvas__result-word">{props.roundResult.word}</strong>
+                  <strong className="game-canvas__result-word">{resultWord}</strong>
                   <span className="game-canvas__result-summary">
-                    {props.roundResult.hits.length > 0
-                      ? `${props.roundResult.hits.length} ${
-                          props.roundResult.hits.length === 1
+                    {resultHits.length > 0
+                      ? `${resultHits.length} ${
+                          resultHits.length === 1
                             ? 'jogador acertou'
                             : 'jogadores acertaram'
                         }`
                       : 'Ninguém acertou desta vez'}
                   </span>
+
+                  {props.topicVote ? (
+                    <div className="game-canvas__vote">
+                      <div className="game-canvas__vote-actions">
+                        <button
+                          type="button"
+                          className="button button--danger"
+                          disabled={props.hasRespondedToVote || props.isSubmittingVote}
+                          onClick={props.onSubmitTopicVote}
+                        >
+                          Denunciar desenho por fugir do assunto
+                        </button>
+                      </div>
+                      <small>
+                        {props.hasRespondedToVote
+                          ? 'Denúncia registrada.'
+                          : props.isSubmittingVote
+                            ? 'Registrando resposta...'
+                            : `${props.topicVote.reportCount}/${props.topicVote.requiredReports} denúncias para maioria`}
+                      </small>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ) : null}

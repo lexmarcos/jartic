@@ -22,6 +22,13 @@ export function usePodiumModel(props: PodiumProps) {
       })),
     [props.podium],
   );
+  const winnerNames = useMemo(
+    () =>
+      props.winnerIds
+        .map((winnerId) => props.scoreboard.find((entry) => entry.playerId === winnerId)?.nickname)
+        .filter((name): name is string => Boolean(name)),
+    [props.scoreboard, props.winnerIds],
+  );
 
-  return { steps };
+  return { steps, winnerNames };
 }

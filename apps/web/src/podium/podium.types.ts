@@ -2,6 +2,7 @@ import type { ScoreEntry } from '../services/protocol/events';
 
 export type PodiumProps = {
   podium: ScoreEntry[];
+  winnerIds: string[];
   scoreboard: ScoreEntry[];
   currentPlayerId: string | null;
   isLeader: boolean;
@@ -22,6 +23,7 @@ export type PodiumStep = {
 export type PodiumViewProps = {
   steps: PodiumStep[];
   scoreboard: ScoreEntry[];
+  winnerNames: string[];
   currentPlayerId: string | null;
   isLeader: boolean;
   isPreparing: boolean;

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { useRoomConnection } from '../services/roomConnection/roomConnection.context';
 import { clearSession } from '../services/session';
+import type { GameMode } from '../services/protocol/events';
 
 const MIN_PLAYERS = 2;
 
@@ -55,9 +56,23 @@ export function useLobbyModel() {
   );
 
   const handleChangeSetting = useCallback(
-    (field: 'scoreTarget' | 'roundDurationSeconds' | 'maxPlayers', value: number) => {
+    (
+      field:
+        | 'scoreTarget'
+        | 'roundDurationSeconds'
+        | 'maxPlayers'
+        | 'maxWordsPerPlayer',
+      value: number,
+    ) => {
       if (!Number.isFinite(value)) return;
       connection.send({ type: 'update_settings', settings: { [field]: value } });
+    },
+    [connection],
+  );
+
+  const handleChangeMode = useCallback(
+    (gameMode: GameMode) => {
+      connection.send({ type: 'update_settings', settings: { gameMode } });
     },
     [connection],
   );
@@ -92,6 +107,7 @@ export function useLobbyModel() {
     handleFinishRoom,
     handleKick,
     handleChangeSetting,
+    handleChangeMode,
     handleToggleSetting,
   };
 }

@@ -4,6 +4,7 @@ import { nicknameSchema } from '../home/home.schema';
 
 export const createRoomSchema = z.object({
   nickname: nicknameSchema,
+  gameMode: z.enum(['classic', 'custom']),
   theme: z
     .string()
     .trim()
@@ -19,6 +20,11 @@ export const createRoomSchema = z.object({
     .int()
     .min(30, 'A meta mínima é 30 pontos.')
     .max(500, 'A meta máxima é 500 pontos.'),
+  maxWordsPerPlayer: z.coerce
+    .number()
+    .int()
+    .min(1, 'Cadastre pelo menos 1 campo de palavra.')
+    .max(10, 'O limite é de 10 palavras por jogador.'),
   roundDurationSeconds: z.coerce
     .number()
     .int()
@@ -32,9 +38,11 @@ export const createRoomSchema = z.object({
 export type CreateRoomForm = z.infer<typeof createRoomSchema>;
 export type CreateRoomFormInput = {
   nickname: string;
+  gameMode: 'classic' | 'custom';
   theme: string;
   maxPlayers: number;
   scoreTarget: number;
+  maxWordsPerPlayer: number;
   roundDurationSeconds: number;
   isPublic: boolean;
   allowJoinInProgress: boolean;
@@ -43,9 +51,11 @@ export type CreateRoomFormInput = {
 
 export const defaultCreateRoomForm: CreateRoomFormInput = {
   nickname: '',
+  gameMode: 'classic',
   theme: '',
   maxPlayers: 8,
   scoreTarget: 120,
+  maxWordsPerPlayer: 3,
   roundDurationSeconds: 90,
   isPublic: true,
   allowJoinInProgress: false,

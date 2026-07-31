@@ -10,14 +10,16 @@ import { z } from 'zod';
 export const roomStatusSchema = z.enum([
   'waiting',
   'generatingWords',
+  'wordSubmission',
   'playing',
   'roundResults',
+  'topicVote',
   'gameResults',
   'finished',
 ]);
 export type RoomStatus = z.infer<typeof roomStatusSchema>;
 
-export const roundPhaseSchema = z.enum(['choosing', 'drawing']);
+export const roundPhaseSchema = z.enum(['choosing', 'starting', 'drawing']);
 export type RoundPhase = z.infer<typeof roundPhaseSchema>;
 
 export const drawToolSchema = z.enum([
@@ -81,6 +83,38 @@ export const scoreEntrySchema = z.object({
 });
 export type ScoreEntry = z.infer<typeof scoreEntrySchema>;
 
+export const gameModeSchema = z.enum(['classic', 'custom']);
+export type GameMode = z.infer<typeof gameModeSchema>;
+
+export const customGameSettingsSchema = z.object({
+  maxWordsPerPlayer: z.number(),
+  wordSubmissionDurationSeconds: z.number(),
+});
+export type CustomGameSettings = z.infer<typeof customGameSettingsSchema>;
+
+export const playerPreparationStatusSchema = z.enum([
+  'choosingWords',
+  'ready',
+  'disconnected',
+]);
+export type PlayerPreparationStatus = z.infer<typeof playerPreparationStatusSchema>;
+
+export const playerPreparationSchema = z.object({
+  playerId: z.string(),
+  nickname: z.string(),
+  status: playerPreparationStatusSchema,
+  wordCount: z.number(),
+});
+export type PlayerPreparation = z.infer<typeof playerPreparationSchema>;
+
+export const wordSubmissionSchema = z.object({
+  endsAt: z.number(),
+  maxWordsPerPlayer: z.number(),
+  players: z.array(playerPreparationSchema),
+  yourWords: z.array(z.string()),
+});
+export type WordSubmission = z.infer<typeof wordSubmissionSchema>;
+
 export const roundHitSchema = z.object({
   playerId: z.string(),
   nickname: z.string(),
@@ -88,6 +122,22 @@ export const roundHitSchema = z.object({
   position: z.number(),
 });
 export type RoundHit = z.infer<typeof roundHitSchema>;
+
+export const topicVoteSchema = z.object({
+  roundId: z.string(),
+  accusedPlayerId: z.string(),
+  accusedPlayerName: z.string(),
+  word: z.string(),
+  drawerPoints: z.number(),
+  hits: z.array(roundHitSchema),
+  reportCount: z.number(),
+  responseCount: z.number(),
+  eligibleVoterCount: z.number(),
+  requiredReports: z.number(),
+  respondedPlayerIds: z.array(z.string()),
+  endsAt: z.number(),
+});
+export type TopicVote = z.infer<typeof topicVoteSchema>;
 
 export const publicRoundSchema = z.object({
   id: z.string(),
@@ -107,6 +157,8 @@ export const publicRoundSchema = z.object({
 export type PublicRound = z.infer<typeof publicRoundSchema>;
 
 export const roomSettingsSchema = z.object({
+  gameMode: gameModeSchema,
+  custom: customGameSettingsSchema,
   maxPlayers: z.number(),
   scoreTarget: z.number(),
   roundDurationSeconds: z.number(),
@@ -126,6 +178,7 @@ export const publicRoomSchema = z.object({
   leaderId: z.string(),
   settings: roomSettingsSchema,
   roundNumber: z.number(),
+  winnerIds: z.array(z.string()),
 });
 export type PublicRoom = z.infer<typeof publicRoomSchema>;
 
@@ -149,6 +202,8 @@ export const roomSnapshotSchema = z.object({
   chat: z.array(chatMessageSchema),
   strokes: z.array(strokeSchema),
   generationError: z.string().nullable(),
+  wordSubmission: wordSubmissionSchema.optional(),
+  topicVote: topicVoteSchema.optional(),
 });
 export type RoomSnapshot = z.infer<typeof roomSnapshotSchema>;
 
@@ -217,10 +272,55 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     ...envelope,
+    type: z.literal('word_submission.started'),
+    submission: wordSubmissionSchema,
+    serverTime: z.number(),
+  }),
+  z.object({
+    ...envelope,
+    type: z.literal('word_submission.updated'),
+    players: z.array(playerPreparationSchema),
+    serverTime: z.number(),
+  }),
+  z.object({
+    ...envelope,
     type: z.literal('round.started'),
     round: publicRoundSchema,
     players: z.array(publicPlayerSchema),
     serverTime: z.number(),
+  }),
+  z.object({
+    ...envelope,
+    type: z.literal('topic_vote.started'),
+    vote: topicVoteSchema,
+    serverTime: z.number(),
+  }),
+  z.object({
+    ...envelope,
+    type: z.literal('topic_vote.updated'),
+    vote: topicVoteSchema,
+    serverTime: z.number(),
+  }),
+  z.object({
+    ...envelope,
+    type: z.literal('topic_vote.finished'),
+    roundId: z.string(),
+    approved: z.boolean(),
+    reportCount: z.number(),
+    requiredReports: z.number(),
+    serverTime: z.number(),
+  }),
+  z.object({
+    ...envelope,
+    type: z.literal('score.corrected'),
+    roundId: z.string(),
+    drawerId: z.string(),
+    drawerName: z.string(),
+    removedPoints: z.number(),
+    penaltyPoints: z.number(),
+    resultingScore: z.number(),
+    scoreboard: z.array(scoreEntrySchema),
+    players: z.array(publicPlayerSchema),
   }),
   z.object({
     ...envelope,
@@ -303,6 +403,7 @@ export const serverEventSchema = z.discriminatedUnion('type', [
     ...envelope,
     type: z.literal('game.ended'),
     winnerId: z.string(),
+    winnerIds: z.array(z.string()),
     podium: z.array(scoreEntrySchema),
     scoreboard: z.array(scoreEntrySchema),
     decisionEndsAt: z.number(),
@@ -342,6 +443,9 @@ export type ClientEvent =
   | { type: 'submit_guess'; text: string }
   | { type: 'choose_word'; roundId: string; choiceIndex: number }
   | { type: 'request_hint'; roundId: string }
+  | { type: 'submit_custom_words'; words: string[] }
+  | { type: 'set_preparation_ready'; words: string[] }
+  | { type: 'submit_topic_vote'; roundId: string; report: boolean }
   | { type: 'chat_message'; text: string }
   | {
       type: 'draw.stroke';
@@ -357,6 +461,8 @@ export type ClientEvent =
   | {
       type: 'update_settings';
       settings: Partial<{
+        gameMode: GameMode;
+        maxWordsPerPlayer: number;
         maxPlayers: number;
         scoreTarget: number;
         roundDurationSeconds: number;

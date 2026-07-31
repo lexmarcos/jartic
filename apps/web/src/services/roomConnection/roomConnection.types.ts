@@ -32,6 +32,7 @@ export type RoomState = {
   guessFeedback: GuessFeedback | null;
   roundResult: ServerEventOf<'round.ended'> | null;
   gameResult: ServerEventOf<'game.ended'> | null;
+  topicVoteResult: ServerEventOf<'topic_vote.finished'> | null;
   closed: ServerEventOf<'room.closed'> | null;
   lastError: string | null;
   /** `serverTime - Date.now()` no momento do último evento com relógio. */

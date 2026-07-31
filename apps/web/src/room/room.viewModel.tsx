@@ -8,6 +8,7 @@ import { LobbyPage } from '../lobby';
 import { Podium } from '../podium';
 import { RoomClosedPage } from '../roomClosed';
 import { RoomConnectionProvider } from '../services/roomConnection';
+import { WordSubmissionPage } from '../wordSubmission';
 import { useRoomSessionModel, useRoomStageModel } from './room.model';
 import { RoomJoinView } from './room.view';
 
@@ -90,12 +91,16 @@ function RoomStageViewModel() {
       ) : null}
 
       {model.stage === 'lobby' ? <LobbyPage /> : null}
+      {model.stage === 'wordSubmission' ? <WordSubmissionPage /> : null}
       {model.stage === 'game' ? <GamePage /> : null}
 
       {model.stage === 'podium' && connection.snapshot ? (
         <main className="shell stack">
           <Podium
             podium={connection.gameResult?.podium ?? []}
+            winnerIds={
+              connection.gameResult?.winnerIds ?? connection.snapshot.room.winnerIds
+            }
             scoreboard={connection.gameResult?.scoreboard ?? connection.snapshot.scoreboard}
             currentPlayerId={connection.snapshot.you.id}
             isLeader={connection.snapshot.you.isLeader}

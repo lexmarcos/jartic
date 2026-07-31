@@ -124,6 +124,42 @@ export function CreateRoomView(props: CreateRoomViewProps) {
         <section className="panel reveal reveal--2">
           <h2 className="panel__title">Ajustes da partida</h2>
 
+          <fieldset className="segmented create-room__mode">
+            <legend className="field__label">Modo de jogo</legend>
+            <div className="segmented__options">
+              {(
+                [
+                  {
+                    value: 'classic',
+                    label: 'Clássico',
+                    description: 'A IA prepara duas opções secretas por rodada.',
+                  },
+                  {
+                    value: 'custom',
+                    label: 'Custom',
+                    description: 'Cada pessoa cadastra as próprias palavras.',
+                  },
+                ] as const
+              ).map((option) => (
+                <label className="segmented__option" key={option.value}>
+                  <input
+                    type="radio"
+                    name="create-game-mode"
+                    value={option.value}
+                    checked={props.form.gameMode === option.value}
+                    onChange={() => props.onFieldChange('gameMode', option.value)}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="field__hint create-room__mode-hint">
+              {props.form.gameMode === 'classic'
+                ? 'A IA prepara duas opções secretas por rodada.'
+                : 'Cada pessoa cadastra e desenha somente as próprias palavras.'}
+            </p>
+          </fieldset>
+
           <div className="field create-room__nickname">
             <label className="field__label" htmlFor="create-nickname">
               Seu apelido
@@ -180,9 +216,28 @@ export function CreateRoomView(props: CreateRoomViewProps) {
               onChange={(value) => props.onFieldChange('roundDurationSeconds', value)}
             />
 
+            {props.form.gameMode === 'custom' ? (
+              <Slider
+                id="create-max-words"
+                label="Máximo de palavras por jogador"
+                value={props.form.maxWordsPerPlayer}
+                valueLabel={`${props.form.maxWordsPerPlayer}`}
+                min={1}
+                max={10}
+                step={1}
+                hint="Cada pessoa pode cadastrar menos, inclusive nenhuma."
+                error={props.errors.maxWordsPerPlayer}
+                onChange={(value) => props.onFieldChange('maxWordsPerPlayer', value)}
+              />
+            ) : null}
+
             <Slider
               id="create-score-target"
-              label="Meta de pontos"
+              label={
+                props.form.gameMode === 'custom'
+                  ? 'Pontuação máxima da partida'
+                  : 'Meta de pontos'
+              }
               value={props.form.scoreTarget}
               valueLabel={`${props.form.scoreTarget}`}
               min={30}
@@ -194,28 +249,30 @@ export function CreateRoomView(props: CreateRoomViewProps) {
             />
           </div>
 
-          <fieldset className="segmented">
-            <legend className="field__label">Idioma das palavras</legend>
-            <div className="segmented__options">
-              {(
-                [
-                  { value: 'pt-BR', label: 'Português' },
-                  { value: 'en-US', label: 'Inglês' },
-                ] as const
-              ).map((option) => (
-                <label className="segmented__option" key={option.value}>
-                  <input
-                    type="radio"
-                    name="create-language"
-                    value={option.value}
-                    checked={props.form.language === option.value}
-                    onChange={() => props.onFieldChange('language', option.value)}
-                  />
-                  <span>{option.label}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          {props.form.gameMode === 'classic' ? (
+            <fieldset className="segmented">
+              <legend className="field__label">Idioma das palavras</legend>
+              <div className="segmented__options">
+                {(
+                  [
+                    { value: 'pt-BR', label: 'Português' },
+                    { value: 'en-US', label: 'Inglês' },
+                  ] as const
+                ).map((option) => (
+                  <label className="segmented__option" key={option.value}>
+                    <input
+                      type="radio"
+                      name="create-language"
+                      value={option.value}
+                      checked={props.form.language === option.value}
+                      onChange={() => props.onFieldChange('language', option.value)}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
 
           <div className="create-room__switches">
             <label className="switch">

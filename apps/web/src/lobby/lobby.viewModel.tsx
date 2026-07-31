@@ -27,6 +27,7 @@ export function LobbyViewModel() {
       onFinishRoom={model.handleFinishRoom}
       onKick={model.handleKick}
       onChangeSetting={model.handleChangeSetting}
+      onChangeMode={model.handleChangeMode}
       onToggleSetting={model.handleToggleSetting}
     />
   );

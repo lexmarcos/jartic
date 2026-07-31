@@ -37,6 +37,10 @@
   gap: 10px;
 }
 
+.lobby__mode {
+  margin-bottom: 14px;
+}
+
 .lobby__switches {
   display: flex;
   flex-wrap: wrap;

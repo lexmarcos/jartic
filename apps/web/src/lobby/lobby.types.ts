@@ -1,4 +1,4 @@
-import type { PublicPlayer, RoomSettings } from '../services/protocol/events';
+import type { GameMode, PublicPlayer, RoomSettings } from '../services/protocol/events';
 
 export type LobbyViewProps = {
   roomName: string;
@@ -19,8 +19,9 @@ export type LobbyViewProps = {
   onFinishRoom: () => void;
   onKick: (playerId: string) => void;
   onChangeSetting: (
-    field: 'scoreTarget' | 'roundDurationSeconds' | 'maxPlayers',
+    field: 'scoreTarget' | 'roundDurationSeconds' | 'maxPlayers' | 'maxWordsPerPlayer',
     value: number,
   ) => void;
+  onChangeMode: (gameMode: GameMode) => void;
   onToggleSetting: (field: 'isPublic' | 'allowJoinInProgress', value: boolean) => void;
 };

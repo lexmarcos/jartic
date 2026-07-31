@@ -63,10 +63,35 @@ export function LobbyView(props: LobbyViewProps) {
         <section className="panel panel--tight">
           <h2 className="panel__title">Configurações da partida</h2>
 
+          <fieldset className="segmented lobby__mode">
+            <legend className="field__label">Modo de jogo</legend>
+            <div className="segmented__options">
+              {(
+                [
+                  { value: 'classic', label: 'Clássico' },
+                  { value: 'custom', label: 'Custom' },
+                ] as const
+              ).map((mode) => (
+                <label className="segmented__option" key={mode.value}>
+                  <input
+                    type="radio"
+                    name="lobby-game-mode"
+                    checked={props.settings.gameMode === mode.value}
+                    disabled={!props.isLeader}
+                    onChange={() => props.onChangeMode(mode.value)}
+                  />
+                  <span>{mode.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           <div className="lobby__settings">
             <div className="field">
               <label className="field__label" htmlFor="lobby-score-target">
-                Meta de pontos
+                {props.settings.gameMode === 'custom'
+                  ? 'Pontuação máxima'
+                  : 'Meta de pontos'}
               </label>
               <input
                 id="lobby-score-target"
@@ -82,6 +107,26 @@ export function LobbyView(props: LobbyViewProps) {
                 }
               />
             </div>
+
+            {props.settings.gameMode === 'custom' ? (
+              <div className="field">
+                <label className="field__label" htmlFor="lobby-max-words">
+                  Palavras por jogador
+                </label>
+                <input
+                  id="lobby-max-words"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={props.settings.custom.maxWordsPerPlayer}
+                  disabled={!props.isLeader}
+                  onChange={(event) =>
+                    props.onChangeSetting('maxWordsPerPlayer', Number(event.target.value))
+                  }
+                />
+              </div>
+            ) : null}
 
             <div className="field">
               <label className="field__label" htmlFor="lobby-duration">

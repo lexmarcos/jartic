@@ -6,6 +6,7 @@ import type {
   RoundPhase,
   ServerEventOf,
   Stroke,
+  TopicVote,
 } from '../services/protocol/events';
 import type { DrawingListener } from '../services/roomConnection/roomConnection.types';
 
@@ -22,6 +23,9 @@ export type GameCanvasProps = {
   hintsUsed: number;
   maxHints: number;
   roundResult: ServerEventOf<'round.ended'> | null;
+  topicVote: TopicVote | null;
+  hasRespondedToVote: boolean;
+  isSubmittingVote: boolean;
   timerEndsAt: number | null;
   timerTotalSeconds: number;
   serverOffsetMs: number;
@@ -29,6 +33,7 @@ export type GameCanvasProps = {
   subscribeToDrawing: (listener: DrawingListener) => () => void;
   onChooseWord: (choiceIndex: number) => void;
   onRequestHint: () => void;
+  onSubmitTopicVote: () => void;
 };
 
 /**
@@ -108,6 +113,9 @@ export type GameCanvasViewProps = {
   hintsUsed: number;
   maxHints: number;
   roundResult: ServerEventOf<'round.ended'> | null;
+  topicVote: TopicVote | null;
+  hasRespondedToVote: boolean;
+  isSubmittingVote: boolean;
   timerEndsAt: number | null;
   timerTotalSeconds: number;
   serverOffsetMs: number;
@@ -128,6 +136,7 @@ export type GameCanvasViewProps = {
   onClear: () => void;
   onChooseWord: (choiceIndex: number) => void;
   onRequestHint: () => void;
+  onSubmitTopicVote: () => void;
   onPointerDown: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerMove: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerUp: (event: React.PointerEvent<HTMLCanvasElement>) => void;

@@ -78,9 +78,43 @@ lock.
                                                                           └──────────┘
 ```
 
-`Playing` has two internal sub-phases: `Choosing` (10 s, two private options)
-and `Drawing`. The drawing timer only starts after the choice. If the drawer
-doesn't answer, both options stay consumed and the rotation moves on.
+`Playing` has three internal sub-phases: `Choosing` (10 s, two private options
+in Classic), `Starting` (10 s, private assigned-word preview in Custom) and
+`Drawing`. The drawing timer starts only after the setup phase ends. If the
+Classic drawer doesn't answer, both options stay consumed and the rotation
+moves on.
+
+This is the **Classic** strategy. A room stores `gameMode: classic | custom`,
+and the mode boundary delegates only the steps that really differ:
+
+```
+Custom:
+Waiting ──start_game──▶ WordSubmission (60 s, server clock)
+                              │ all connected ready or deadline
+                              ▼
+                           Playing / Starting (private own-word preview, 10 s)
+                              │ server deadline
+                              ▼
+                           Playing / Drawing
+                              │ drawing ends
+                              ▼
+                          TopicVote (8 s)
+                         ╱                  ╲
+              target reached          words remain
+                    ▼                       ▼
+               GameResults               Playing
+```
+
+Custom words live only in the in-memory `CustomGameState`. Each player's list
+is validated and shuffled once when preparation closes. Public snapshots expose
+only preparation status/counts; the owner's draft is included only in that
+owner's preparation snapshot. After preparation, the current word follows the
+same private `round.secret_word` path as Classic.
+
+The topic vote owns a per-round score transaction. If a majority reports the
+drawing, the server removes only the drawer points from that round and then
+applies the additional 10-point penalty. The target score is checked only after
+this correction.
 
 Extra exits to `Finished`: empty room, idle room (`ROOM_IDLE_TIMEOUT_MINUTES`)
 and the leader's `finish_room`.
@@ -161,4 +195,6 @@ with Zod. Two important decisions:
 | Browser clock drift | absolute deadlines + `serverTime` in every event to correct the offset |
 | Drawer disappears mid-round | grace period; if they don't come back, the round ends and the game moves on |
 | Leader disappears | grace period and then succession to the longest-connected player |
+| Custom word leak | personalized preparation snapshot + private current-word event; future queues are never serialized |
+| Winner decided before a report | Custom defers the definitive target check until the topic vote is finalized |
 | Many simultaneous rooms | the ticker is O(rooms) every 250 ms; past a few thousand it's worth partitioning |
