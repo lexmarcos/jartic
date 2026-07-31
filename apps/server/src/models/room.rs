@@ -44,6 +44,21 @@ pub enum GameMode {
     #[default]
     Classic,
     Custom,
+    Colors,
+}
+
+impl GameMode {
+    pub fn uses_ai_words(self) -> bool {
+        self == Self::Classic
+    }
+
+    pub fn uses_custom_words(self) -> bool {
+        self == Self::Custom
+    }
+
+    pub fn uses_color_rounds(self) -> bool {
+        self == Self::Colors
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +85,29 @@ pub enum RoundPhase {
     /// Palavra já definida, visível apenas ao desenhista, antes de liberar o quadro.
     Starting,
     Drawing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GameColor {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Pink,
+    Brown,
+    Black,
+    White,
+    Gray,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActiveColorsRound {
+    pub target_options: [GameColor; 2],
+    pub selected_target: Option<GameColor>,
+    pub allowed_drawing_color: GameColor,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -169,6 +207,8 @@ pub struct ActiveRound {
     /// confirmação espera a votação da rodada.
     pub target_winner_id: Option<PlayerId>,
     pub drawer_grace_until: Option<u64>,
+    /// Existe somente no modo Cores e nunca entra na projeção pública.
+    pub colors: Option<ActiveColorsRound>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -381,6 +421,12 @@ pub struct CustomGameState {
     pub topic_vote: Option<TopicVoteState>,
 }
 
+#[derive(Debug, Default)]
+pub struct ColorsGameState {
+    /// Combinações efetivamente escolhidas nesta partida.
+    pub used_combinations: HashSet<(GameColor, GameColor)>,
+}
+
 /// Estado completo de uma sala. Vive somente em memória.
 #[derive(Debug)]
 pub struct Room {
@@ -420,6 +466,8 @@ pub struct Room {
     pub generation_error: Option<String>,
     /// Só existe enquanto uma partida Custom está em preparação ou andamento.
     pub custom_game: Option<CustomGameState>,
+    /// Só existe durante uma partida no modo Cores.
+    pub colors_game: Option<ColorsGameState>,
     pub chat: VecDeque<ChatMessage>,
     /// Assentos de quem caiu e não voltou dentro da tolerância. Guardam o
     /// placar até a sala acabar, para a reconexão não custar a partida inteira.
@@ -531,7 +579,15 @@ impl Room {
     }
 
     pub fn is_custom(&self) -> bool {
-        self.settings.game_mode == GameMode::Custom
+        self.settings.game_mode.uses_custom_words()
+    }
+
+    pub fn is_colors(&self) -> bool {
+        self.settings.game_mode.uses_color_rounds()
+    }
+
+    pub fn uses_ai_words(&self) -> bool {
+        self.settings.game_mode.uses_ai_words()
     }
 
     pub fn word_submission_view(&self, player_id: &str) -> Option<WordSubmissionView> {

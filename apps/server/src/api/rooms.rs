@@ -212,4 +212,34 @@ mod tests {
         assert!(!room.word_generation_pending);
         assert!(room.word_queue.is_empty());
     }
+
+    #[tokio::test]
+    async fn creating_a_colors_room_never_starts_ai_prefetch() {
+        let state = AppState::new(Config::from_env());
+        let Json(session) = create_room(
+            State(state.clone()),
+            Json(CreateRoomRequest {
+                nickname: "Líder".into(),
+                room_name: "Sala Cores".into(),
+                theme: "Associações livres".into(),
+                game_mode: GameMode::Colors,
+                max_words_per_player: 3,
+                max_players: 8,
+                score_target: 120,
+                round_duration_seconds: 90,
+                is_public: true,
+                allow_join_in_progress: false,
+                language: "pt-BR".into(),
+            }),
+        )
+        .await
+        .expect("sala criada");
+
+        let shared = state.rooms.get(&session.room_id).expect("sala existe");
+        let room = shared.lock();
+        assert_eq!(room.settings.game_mode, GameMode::Colors);
+        assert_eq!(room.generation_id, 0);
+        assert!(!room.word_generation_pending);
+        assert!(room.word_queue.is_empty());
+    }
 }

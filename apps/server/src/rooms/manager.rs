@@ -161,7 +161,7 @@ impl RoomManager {
                 "O máximo de palavras por jogador deve ficar entre 1 e 10.".into(),
             ));
         }
-        if input.game_mode == GameMode::Custom && !(30..=500).contains(&input.score_target) {
+        if !input.game_mode.uses_ai_words() && !(30..=500).contains(&input.score_target) {
             return Err(ApiError::Validation(
                 "A pontuação máxima deve ficar entre 30 e 500.".into(),
             ));
@@ -174,7 +174,7 @@ impl RoomManager {
                 word_submission_duration_seconds: 60,
             },
             max_players: input.max_players.clamp(2, self.config.max_players_per_room),
-            score_target: if input.game_mode == GameMode::Custom {
+            score_target: if !input.game_mode.uses_ai_words() {
                 input.score_target
             } else {
                 input.score_target.clamp(30, 500)
@@ -225,6 +225,7 @@ impl RoomManager {
             generation_retry_at: None,
             generation_error: None,
             custom_game: None,
+            colors_game: None,
             chat: VecDeque::new(),
             reserved_seats: Vec::new(),
         };
@@ -393,6 +394,22 @@ mod tests {
     }
 
     #[test]
+    fn creates_colors_room_without_custom_or_ai_state() {
+        let manager = manager();
+        let mut input = base_input();
+        input.game_mode = GameMode::Colors;
+
+        let (room_id, _) = manager.create_room(input).expect("sala Cores criada");
+        let shared = manager.get(&room_id).expect("sala existe");
+        let room = shared.lock();
+
+        assert_eq!(room.settings.game_mode, GameMode::Colors);
+        assert!(room.custom_game.is_none());
+        assert!(room.colors_game.is_none());
+        assert!(!room.word_generation_pending);
+    }
+
+    #[test]
     fn rejects_blank_theme() {
         let manager = manager();
         let mut input = base_input();
@@ -425,6 +442,11 @@ mod tests {
 
         let mut input = base_input();
         input.max_words_per_player = 11;
+        assert!(manager.create_room(input).is_err());
+
+        let mut input = base_input();
+        input.game_mode = GameMode::Colors;
+        input.score_target = 501;
         assert!(manager.create_room(input).is_err());
     }
 

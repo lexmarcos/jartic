@@ -5,8 +5,8 @@ use super::{
     now_ms,
     player::{PlayerId, PublicPlayer},
     room::{
-        ChatMessage, DrawTool, GameMode, PlayerPreparationView, Point, PublicRound, RoomSettings,
-        RoomStatus, RoundHit, ScoreEntry, Stroke, TopicVoteView, WordSubmissionView,
+        ChatMessage, DrawTool, GameColor, GameMode, PlayerPreparationView, Point, PublicRound,
+        RoomSettings, RoomStatus, RoundHit, ScoreEntry, Stroke, TopicVoteView, WordSubmissionView,
     },
 };
 
@@ -48,6 +48,11 @@ pub enum ClientEvent {
     SubmitGuess { text: String },
     #[serde(rename = "choose_word")]
     ChooseWord {
+        round_id: String,
+        choice_index: usize,
+    },
+    #[serde(rename = "choose_target_color")]
+    ChooseTargetColor {
         round_id: String,
         choice_index: usize,
     },
@@ -98,6 +103,7 @@ impl ClientEvent {
             ClientEvent::StartGame => "start_game",
             ClientEvent::SubmitGuess { .. } => "submit_guess",
             ClientEvent::ChooseWord { .. } => "choose_word",
+            ClientEvent::ChooseTargetColor { .. } => "choose_target_color",
             ClientEvent::RequestHint { .. } => "request_hint",
             ClientEvent::SubmitCustomWords { .. } => "submit_custom_words",
             ClientEvent::SetPreparationReady { .. } => "set_preparation_ready",
@@ -252,6 +258,22 @@ pub enum ServerEvent {
         choices: [String; 2],
         choice_ends_at: u64,
     },
+    /// Enviado exclusivamente ao desenhista do modo Cores.
+    #[serde(rename = "round.color_choices")]
+    RoundColorChoices {
+        round_id: String,
+        choices: [GameColor; 2],
+        selection_ends_at: u64,
+    },
+    /// Enviado exclusivamente ao desenhista depois que a escolha foi fechada.
+    #[serde(rename = "round.color_palette")]
+    RoundColorPalette {
+        round_id: String,
+        selected_target_color: GameColor,
+        allowed_drawing_color: GameColor,
+        palette: [String; 5],
+        auto_selected: bool,
+    },
     /// Enviado exclusivamente ao desenhista.
     #[serde(rename = "round.secret_word")]
     SecretWord {
@@ -316,6 +338,10 @@ pub enum ServerEvent {
         scoreboard: Vec<ScoreEntry>,
         next_phase_ends_at: u64,
         server_time: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target_color: Option<GameColor>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        allowed_drawing_color: Option<GameColor>,
     },
     #[serde(rename = "topic_vote.started")]
     TopicVoteStarted {
@@ -474,6 +500,21 @@ mod tests {
         assert!(matches!(
             hint,
             ClientEvent::RequestHint { round_id } if round_id == "r1"
+        ));
+    }
+
+    #[test]
+    fn parses_target_color_choice() {
+        let event: ClientEvent = serde_json::from_str(
+            r#"{ "type": "choose_target_color", "roundId": "r1", "choiceIndex": 1 }"#,
+        )
+        .expect("escolha válida");
+        assert!(matches!(
+            event,
+            ClientEvent::ChooseTargetColor {
+                round_id,
+                choice_index: 1
+            } if round_id == "r1"
         ));
     }
 

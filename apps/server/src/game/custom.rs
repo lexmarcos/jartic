@@ -320,6 +320,7 @@ pub fn begin_round(room: &mut Room) -> bool {
         drawer_points: 0,
         target_winner_id: None,
         drawer_grace_until: None,
+        colors: None,
     });
     room.touch();
 
@@ -456,6 +457,8 @@ pub fn open_topic_vote(room: &mut Room, round: ActiveRound, reason: RoundEndReas
         scoreboard: room.scoreboard(),
         next_phase_ends_at: ends_at,
         server_time: now_ms(),
+        target_color: None,
+        allowed_drawing_color: None,
     });
     room.broadcast(ServerEvent::TopicVoteStarted {
         vote: view,
