@@ -1,5 +1,3 @@
-import './continueRoomModal.css';
-
 import type { ContinueRoomModalViewProps } from './continueRoomModal.types';
 
 export function ContinueRoomModalView(props: ContinueRoomModalViewProps) {

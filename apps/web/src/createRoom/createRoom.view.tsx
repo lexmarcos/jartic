@@ -1,64 +1,8 @@
 import './createRoom.css';
 
+import { SettingSlider } from '../shared/components/settingSlider';
 import { SiteHeader } from '../shared/components/siteHeader';
 import type { CreateRoomViewProps } from './createRoom.types';
-
-type SliderProps = {
-  id: string;
-  label: string;
-  value: number;
-  valueLabel: string;
-  min: number;
-  max: number;
-  step: number;
-  hint: string;
-  error?: string;
-  onChange: (value: number) => void;
-};
-
-/**
- * Controle de ajuste da partida. O valor fica sempre visível: quem monta a
- * sala precisa ler "90s", não contar entradas de um spinner.
- */
-function Slider(props: SliderProps) {
-  const fill = ((props.value - props.min) / (props.max - props.min)) * 100;
-  const hintId = `${props.id}-hint`;
-
-  return (
-    <div className="setting">
-      <div className="setting__head">
-        <label className="field__label" htmlFor={props.id}>
-          {props.label}
-        </label>
-        {/* O próprio range já anuncia o valor: o número aqui é só visual. */}
-        <output className="setting__value" htmlFor={props.id} aria-hidden="true">
-          {props.valueLabel}
-        </output>
-      </div>
-
-      <input
-        id={props.id}
-        className="slider"
-        type="range"
-        min={props.min}
-        max={props.max}
-        step={props.step}
-        value={props.value}
-        style={{ '--slider-fill': `${fill}%` } as React.CSSProperties}
-        aria-describedby={hintId}
-        onChange={(event) => props.onChange(Number(event.target.value))}
-      />
-
-      {props.error ? (
-        <p className="field__error">{props.error}</p>
-      ) : (
-        <p className="field__hint" id={hintId}>
-          {props.hint}
-        </p>
-      )}
-    </div>
-  );
-}
 
 export function CreateRoomView(props: CreateRoomViewProps) {
   const isColorsMode = props.form.gameMode === 'colors';
@@ -223,7 +167,7 @@ export function CreateRoomView(props: CreateRoomViewProps) {
           </div>
 
           <div className="create-room__settings">
-            <Slider
+            <SettingSlider
               id="create-max-players"
               label="Máximo de jogadores"
               value={props.form.maxPlayers}
@@ -236,7 +180,7 @@ export function CreateRoomView(props: CreateRoomViewProps) {
               onChange={(value) => props.onFieldChange('maxPlayers', value)}
             />
 
-            <Slider
+            <SettingSlider
               id="create-duration"
               label="Duração da rodada"
               value={props.form.roundDurationSeconds}
@@ -250,7 +194,7 @@ export function CreateRoomView(props: CreateRoomViewProps) {
             />
 
             {props.form.gameMode === 'custom' ? (
-              <Slider
+              <SettingSlider
                 id="create-max-words"
                 label="Máximo de palavras por jogador"
                 value={props.form.maxWordsPerPlayer}
@@ -264,7 +208,7 @@ export function CreateRoomView(props: CreateRoomViewProps) {
               />
             ) : null}
 
-            <Slider
+            <SettingSlider
               id="create-score-target"
               label={
                 props.form.gameMode === 'custom'

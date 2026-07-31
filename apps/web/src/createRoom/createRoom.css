@@ -61,89 +61,6 @@
   border-top: 3px dashed rgba(11, 29, 82, 0.2);
 }
 
-.setting__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.setting__value {
-  min-width: 46px;
-  padding: 2px 8px;
-  font-family: var(--font-display);
-  font-weight: bold;
-  font-size: 0.95rem;
-  text-align: center;
-  color: var(--color-ink);
-  background: var(--color-highlight);
-  border: 2px solid var(--color-ink);
-  border-radius: 999px;
-}
-
-/* --------------------------------------------------------- seletor de duas */
-
-.segmented {
-  margin: 16px 0 0;
-  padding: 0;
-  border: 0;
-}
-
-.segmented__options {
-  display: inline-flex;
-  margin-top: 6px;
-  border: 3px solid var(--color-ink);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  box-shadow: var(--shadow-window-sm);
-}
-
-.segmented__option {
-  position: relative;
-  display: flex;
-}
-
-.segmented__option input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.segmented__option span {
-  padding: 8px 20px;
-  font-family: var(--font-display);
-  font-weight: bold;
-  font-size: 0.92rem;
-  color: var(--color-ink);
-  background: #fff;
-  transition:
-    background-color 160ms ease,
-    color 160ms ease;
-}
-
-.segmented__option + .segmented__option span {
-  border-left: 3px solid var(--color-ink);
-}
-
-.segmented__option input:checked + span {
-  color: #fff;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-  background: linear-gradient(
-    180deg,
-    var(--color-secondary) 0%,
-    var(--color-secondary-dark) 100%
-  );
-}
-
-.segmented__option input:focus-visible + span {
-  outline: 3px solid var(--color-highlight);
-  outline-offset: -3px;
-}
-
 /* --------------------------------------------------------------- opções */
 
 .create-room__switches {
@@ -151,74 +68,6 @@
   flex-direction: column;
   gap: 10px;
   margin-top: 16px;
-}
-
-.switch {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 12px;
-  background: #fff;
-  border: 3px solid var(--color-ink);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.switch__box {
-  -webkit-appearance: none;
-  appearance: none;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  margin: 0;
-  background: #fff;
-  border: 3px solid var(--color-ink);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 140ms ease;
-}
-
-.switch__box::after {
-  content: '';
-  width: 11px;
-  height: 6px;
-  margin-top: -3px;
-  border-left: 4px solid #fff;
-  border-bottom: 4px solid #fff;
-  transform: rotate(-45deg) scale(0.6);
-  opacity: 0;
-  transition:
-    opacity 140ms ease,
-    transform 140ms var(--ease-out);
-}
-
-.switch__box:checked {
-  background: linear-gradient(180deg, var(--color-success) 0%, var(--color-success-dark) 100%);
-}
-
-.switch__box:checked::after {
-  opacity: 1;
-  transform: rotate(-45deg) scale(1);
-}
-
-.switch__text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.switch__title {
-  font-family: var(--font-display);
-  font-weight: bold;
-  font-size: 0.92rem;
-  color: var(--color-ink);
-}
-
-.switch__hint {
-  font-size: 0.8rem;
-  color: var(--color-muted);
 }
 
 /* ---------------------------------------------------------------- ações */
@@ -249,19 +98,6 @@
 
   .create-room__nickname {
     max-width: none;
-  }
-
-  .segmented__options {
-    display: flex;
-  }
-
-  .segmented__option {
-    flex: 1;
-  }
-
-  .segmented__option span {
-    flex: 1;
-    text-align: center;
   }
 
   /* A ação principal fica ao alcance do polegar. */
