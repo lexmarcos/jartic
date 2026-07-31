@@ -10,6 +10,7 @@ import { RoomClosedPage } from '../roomClosed';
 import { RoomConnectionProvider } from '../services/roomConnection';
 import { WordSubmissionPage } from '../wordSubmission';
 import { useRoomSessionModel, useRoomStageModel } from './room.model';
+import { useRoomSounds } from './room.sounds';
 import { RoomJoinView } from './room.view';
 
 /** Casca da sala: garante sessão e monta a conexão em tempo real. */
@@ -44,6 +45,7 @@ export function RoomViewModel() {
 function RoomStageViewModel() {
   const model = useRoomStageModel();
   const { connection } = model;
+  useRoomSounds(connection);
 
   useEffect(() => {
     if (!connection.lastError) return;

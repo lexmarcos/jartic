@@ -3,6 +3,7 @@ import './game.css';
 import { GameCanvas } from '../gameCanvas';
 import { GameChat } from '../gameChat';
 import { PlayerList } from '../playerList';
+import { MusicToggle } from './game.musicToggle';
 import type { GameViewProps } from './game.types';
 
 export function GameView(props: GameViewProps) {
@@ -33,13 +34,16 @@ export function GameView(props: GameViewProps) {
                   <strong>{props.scoreTarget} pts</strong>
                 </span>
               </div>
-              <button
-                type="button"
-                className="button button--small button--ghost"
-                onClick={props.onLeave}
-              >
-                Sair
-              </button>
+              <div className="game__room-controls">
+                <MusicToggle muted={props.musicMuted} onToggle={props.onToggleMusic} />
+                <button
+                  type="button"
+                  className="button button--small button--ghost"
+                  onClick={props.onLeave}
+                >
+                  Sair
+                </button>
+              </div>
             </div>
           </section>
         </aside>

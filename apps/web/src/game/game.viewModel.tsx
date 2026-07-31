@@ -1,8 +1,10 @@
 import { useGameModel } from './game.model';
+import { useGameMusic } from './game.music';
 import { GameView } from './game.view';
 
 export function GameViewModel() {
   const model = useGameModel();
+  const music = useGameMusic();
   const snapshot = model.snapshot;
 
   if (!snapshot) return null;
@@ -35,6 +37,7 @@ export function GameViewModel() {
       topicVote={model.topicVote}
       hasRespondedToVote={model.hasRespondedToVote}
       isSubmittingVote={model.isSubmittingVote}
+      musicMuted={music.musicMuted}
       chatDisabled={model.connection.connection !== 'open'}
       send={model.connection.send}
       subscribeToDrawing={model.connection.subscribeToDrawing}
@@ -42,6 +45,7 @@ export function GameViewModel() {
       onChooseWord={model.handleChooseWord}
       onRequestHint={model.handleRequestHint}
       onSubmitTopicVote={model.handleSubmitTopicVote}
+      onToggleMusic={music.toggleMusic}
       onKick={model.handleKick}
       onLeave={model.handleLeave}
     />

@@ -37,6 +37,7 @@ export type GameViewProps = {
   topicVote: TopicVote | null;
   hasRespondedToVote: boolean;
   isSubmittingVote: boolean;
+  musicMuted: boolean;
   chatDisabled: boolean;
   send: (event: ClientEvent) => void;
   subscribeToDrawing: (listener: DrawingListener) => () => void;
@@ -44,6 +45,7 @@ export type GameViewProps = {
   onChooseWord: (choiceIndex: number) => void;
   onRequestHint: () => void;
   onSubmitTopicVote: () => void;
+  onToggleMusic: () => void;
   onKick: (playerId: string) => void;
   onLeave: () => void;
 };

@@ -7,6 +7,7 @@ import { ConnectionBanner } from '../shared/components/connectionBanner';
 import { ContinueRoomModal } from '../continueRoomModal';
 import { defaultCreateRoomForm } from '../createRoom/createRoom.schema';
 import { CreateRoomView } from '../createRoom/createRoom.view';
+import { MusicToggle } from '../game/game.musicToggle';
 import { GameCanvasView } from '../gameCanvas/gameCanvas.view';
 import { DRAW_TOOLS, PALETTE } from '../gameCanvas/gameCanvas.types';
 import { GameChat } from '../gameChat';
@@ -132,6 +133,24 @@ describe('CreateRoomView', () => {
     expect(
       screen.getByRole('slider', { name: 'Pontuação máxima da partida' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('MusicToggle', () => {
+  it('permite silenciar e reativar somente a música', async () => {
+    const onToggleMusic = vi.fn();
+    const { rerender } = render(<MusicToggle muted={false} onToggle={onToggleMusic} />);
+
+    const mute = screen.getByRole('button', { name: 'Silenciar música' });
+    expect(mute).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(mute);
+    expect(onToggleMusic).toHaveBeenCalledOnce();
+
+    rerender(<MusicToggle muted onToggle={onToggleMusic} />);
+    expect(screen.getByRole('button', { name: 'Ativar música' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 });
 
