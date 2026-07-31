@@ -17,31 +17,43 @@ export function ContinueRoomModalView(props: ContinueRoomModalViewProps) {
         </h2>
 
         <p className="modal__question">
-          Deseja continuar com o mesmo tema ou escolher um novo?
+          {props.canChangeTheme
+            ? 'Deseja continuar com o mesmo tema ou escolher um novo?'
+            : 'Deseja jogar outra partida no modo Cores?'}
         </p>
 
-        <div className="modal__choices" role="radiogroup" aria-label="Tema da próxima partida">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={props.mode === 'sameTheme'}
-            className={`button${props.mode === 'sameTheme' ? '' : ' button--ghost'}`}
-            onClick={() => props.onSelectMode('sameTheme')}
+        {props.canChangeTheme ? (
+          <div
+            className="modal__choices"
+            role="radiogroup"
+            aria-label="Tema da próxima partida"
           >
-            Mesmo tema
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={props.mode === 'newTheme'}
-            className={`button${props.mode === 'newTheme' ? '' : ' button--ghost'}`}
-            onClick={() => props.onSelectMode('newTheme')}
-          >
-            Novo tema
-          </button>
-        </div>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={props.mode === 'sameTheme'}
+              className={`button${props.mode === 'sameTheme' ? '' : ' button--ghost'}`}
+              onClick={() => props.onSelectMode('sameTheme')}
+            >
+              Mesmo tema
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={props.mode === 'newTheme'}
+              className={`button${props.mode === 'newTheme' ? '' : ' button--ghost'}`}
+              onClick={() => props.onSelectMode('newTheme')}
+            >
+              Novo tema
+            </button>
+          </div>
+        ) : null}
 
-        {props.mode === 'sameTheme' ? (
+        {!props.canChangeTheme ? (
+          <p className="modal__hint">
+            O assunto continuará sendo <strong>Cores</strong>.
+          </p>
+        ) : props.mode === 'sameTheme' ? (
           <p className="modal__hint">
             Tema atual: <strong>{props.currentTheme}</strong>. A IA vai gerar palavras inéditas
             — nenhuma das já usadas se repete.

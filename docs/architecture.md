@@ -133,6 +133,8 @@ this correction.
 
 Colors owns only the parts that differ from a word round:
 
+- a fixed room subject, `Cores`, canonicalized by the server regardless of
+  client input;
 - a closed server-side catalog of color ids, Portuguese labels, accepted
   guesses, five deterministic shades and forbidden visual pairings;
 - a private `ActiveColorsRound` attached to the shared `ActiveRound`;
@@ -169,7 +171,9 @@ In Colors, the two target options and the allowed drawing color live only in
 `round.color_choices`, sent only to the drawer. Once the choice is locked, the
 target and five-shade palette leave through `round.color_palette`, also private.
 Public snapshots contain neither structure. The selected target and used
-palette are revealed only by `round.ended`.
+palette are revealed only by `round.ended`. Colors rooms do not request a
+user-defined theme, and a rematch keeps the canonical `Cores` subject even if a
+modified client submits `newTheme`.
 
 ## AI abstraction
 

@@ -33,6 +33,24 @@ describe('schemas de entrada', () => {
     expect(createRoomSchema.safeParse({ ...base, nickname: 'a' }).success).toBe(false);
   });
 
+  it('usa Cores como assunto fixo sem exigir tema no modo Cores', () => {
+    const result = createRoomSchema.safeParse({
+      nickname: 'Suel',
+      gameMode: 'colors',
+      theme: '  ',
+      maxPlayers: 8,
+      scoreTarget: 120,
+      maxWordsPerPlayer: 3,
+      roundDurationSeconds: 90,
+      isPublic: true,
+      allowJoinInProgress: false,
+      language: 'pt-BR',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.theme).toBe('Cores');
+  });
+
   it('deriva o nome da sala a partir do apelido', () => {
     expect(roomNameFor('  Suelzito ')).toBe('Sala do Suelzito');
   });

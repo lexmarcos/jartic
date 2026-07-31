@@ -60,7 +60,7 @@ the absolute final instant (`choiceEndsAt`, `endsAt`, `phaseEndsAt`,
 | `draw.undo` | `strokeId` | **drawer** | Removes a stroke |
 | `kick_player` | `playerId` | **leader** | Removes someone from the room |
 | `update_settings` | `settings` | **leader** | Only before the match |
-| `continue_game` | `mode`, `theme?` | **leader** | `sameTheme` \| `newTheme` |
+| `continue_game` | `mode`, `theme?` | **leader** | `sameTheme` \| `newTheme`; Colors always keeps the server-defined `Cores` subject |
 | `finish_room` | — | **leader** | Closes and deletes the room |
 | `ping` | — | anyone | Answers `pong` |
 

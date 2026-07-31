@@ -39,6 +39,7 @@ fn default_max_words_per_player() -> usize {
 pub struct CreateRoomRequest {
     pub nickname: String,
     pub room_name: String,
+    #[serde(default)]
     pub theme: String,
     #[serde(default)]
     pub game_mode: GameMode,
@@ -221,7 +222,7 @@ mod tests {
             Json(CreateRoomRequest {
                 nickname: "Líder".into(),
                 room_name: "Sala Cores".into(),
-                theme: "Associações livres".into(),
+                theme: String::new(),
                 game_mode: GameMode::Colors,
                 max_words_per_player: 3,
                 max_players: 8,
@@ -238,6 +239,7 @@ mod tests {
         let shared = state.rooms.get(&session.room_id).expect("sala existe");
         let room = shared.lock();
         assert_eq!(room.settings.game_mode, GameMode::Colors);
+        assert_eq!(room.theme, crate::game::colors::ROOM_THEME);
         assert_eq!(room.generation_id, 0);
         assert!(!room.word_generation_pending);
         assert!(room.word_queue.is_empty());

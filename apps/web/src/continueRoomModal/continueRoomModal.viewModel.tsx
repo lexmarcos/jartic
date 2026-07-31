@@ -10,6 +10,7 @@ export function ContinueRoomModalViewModel(props: ContinueRoomModalProps) {
   return (
     <ContinueRoomModalView
       currentTheme={props.currentTheme}
+      canChangeTheme={props.canChangeTheme}
       mode={model.mode}
       theme={model.theme}
       error={model.error}

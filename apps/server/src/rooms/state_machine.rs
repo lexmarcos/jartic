@@ -674,7 +674,9 @@ pub fn continue_game(
         return None;
     }
 
-    if mode == ContinueMode::NewTheme {
+    if room.settings.game_mode == GameMode::Colors {
+        room.theme = colors::ROOM_THEME.to_string();
+    } else if mode == ContinueMode::NewTheme {
         let theme = new_theme
             .as_deref()
             .map(str::trim)
@@ -1736,6 +1738,18 @@ mod tests {
 
         assert!(continue_game(&mut room, ContinueMode::NewTheme, Some("   ".into())).is_none());
         assert!(continue_game(&mut room, ContinueMode::NewTheme, None).is_none());
+    }
+
+    #[test]
+    fn colors_rematch_keeps_the_fixed_theme() {
+        let mut room = room_with(2);
+        room.settings.game_mode = GameMode::Colors;
+        room.theme = "Tema adulterado".into();
+        room.status = RoomStatus::GameResults;
+
+        assert!(continue_game(&mut room, ContinueMode::NewTheme, Some("Animais".into())).is_none());
+        assert_eq!(room.theme, colors::ROOM_THEME);
+        assert_eq!(room.status, RoomStatus::Playing);
     }
 
     #[test]

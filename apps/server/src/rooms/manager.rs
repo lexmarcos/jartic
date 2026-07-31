@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::{
     config::Config,
     error::{ApiError, ApiResult},
+    game::colors,
     models::{
         events::{ServerEnvelope, ServerEvent},
         player::{sanitize_nickname, unique_nickname, Player, PlayerId},
@@ -153,8 +154,12 @@ impl RoomManager {
         let room_name = sanitize_text(&input.room_name, 40)
             .ok_or_else(|| ApiError::Validation("Informe o nome da sala.".into()))?;
 
-        let theme = sanitize_text(&input.theme, self.config.max_theme_length)
-            .ok_or_else(|| ApiError::Validation("Informe o tema dos desenhos.".into()))?;
+        let theme = if input.game_mode == GameMode::Colors {
+            colors::ROOM_THEME.to_string()
+        } else {
+            sanitize_text(&input.theme, self.config.max_theme_length)
+                .ok_or_else(|| ApiError::Validation("Informe o tema dos desenhos.".into()))?
+        };
 
         if !(1..=10).contains(&input.max_words_per_player) {
             return Err(ApiError::Validation(
@@ -398,12 +403,14 @@ mod tests {
         let manager = manager();
         let mut input = base_input();
         input.game_mode = GameMode::Colors;
+        input.theme = "qualquer tema enviado por um cliente modificado".into();
 
         let (room_id, _) = manager.create_room(input).expect("sala Cores criada");
         let shared = manager.get(&room_id).expect("sala existe");
         let room = shared.lock();
 
         assert_eq!(room.settings.game_mode, GameMode::Colors);
+        assert_eq!(room.theme, colors::ROOM_THEME);
         assert!(room.custom_game.is_none());
         assert!(room.colors_game.is_none());
         assert!(!room.word_generation_pending);
@@ -415,6 +422,18 @@ mod tests {
         let mut input = base_input();
         input.theme = "   ".into();
         assert!(manager.create_room(input).is_err());
+    }
+
+    #[test]
+    fn colors_room_does_not_require_a_theme() {
+        let manager = manager();
+        let mut input = base_input();
+        input.game_mode = GameMode::Colors;
+        input.theme = "   ".into();
+
+        let (room_id, _) = manager.create_room(input).expect("sala Cores criada");
+        let shared = manager.get(&room_id).expect("sala existe");
+        assert_eq!(shared.lock().theme, colors::ROOM_THEME);
     }
 
     #[test]

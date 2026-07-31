@@ -22,6 +22,22 @@
   list-style: none;
 }
 
+.create-room__fixed-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.create-room__fixed-theme strong {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+}
+
+.create-room__fixed-theme span {
+  font-size: 0.85rem;
+  font-weight: normal;
+}
+
 /* ------------------------------------------------------ ajustes da partida */
 
 .create-room__nickname {

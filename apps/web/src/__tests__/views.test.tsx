@@ -148,6 +148,10 @@ describe('CreateRoomView', () => {
       screen.queryByRole('slider', { name: 'Máximo de palavras por jogador' }),
     ).not.toBeInTheDocument();
     expect(screen.getByText(/cinco tons de outra cor/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('textbox', { name: /sobre o que a galera/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/assunto.*cor/i);
   });
 });
 
@@ -241,6 +245,7 @@ describe('ContinueRoomModal', () => {
       <ContinueRoomModal
         open={false}
         currentTheme="Animais"
+        canChangeTheme
         onCancel={vi.fn()}
         onConfirm={vi.fn()}
       />,
@@ -254,6 +259,7 @@ describe('ContinueRoomModal', () => {
       <ContinueRoomModal
         open
         currentTheme="Animais"
+        canChangeTheme
         onCancel={vi.fn()}
         onConfirm={onConfirm}
       />,
@@ -271,6 +277,7 @@ describe('ContinueRoomModal', () => {
       <ContinueRoomModal
         open
         currentTheme="Animais"
+        canChangeTheme
         onCancel={vi.fn()}
         onConfirm={onConfirm}
       />,
@@ -284,6 +291,25 @@ describe('ContinueRoomModal', () => {
     await userEvent.type(screen.getByLabelText('Novo tema'), 'Filmes de terror');
     await userEvent.click(screen.getByRole('button', { name: 'Continuar' }));
     expect(onConfirm).toHaveBeenCalledWith('newTheme', 'Filmes de terror');
+  });
+
+  it('mantém Cores como assunto fixo ao continuar', async () => {
+    const onConfirm = vi.fn();
+    render(
+      <ContinueRoomModal
+        open
+        currentTheme="Cores"
+        canChangeTheme={false}
+        onCancel={vi.fn()}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.queryByRole('radio', { name: 'Novo tema' })).not.toBeInTheDocument();
+    expect(screen.getByText(/assunto continuará sendo/i)).toHaveTextContent('Cores');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(onConfirm).toHaveBeenCalledWith('sameTheme');
   });
 });
 

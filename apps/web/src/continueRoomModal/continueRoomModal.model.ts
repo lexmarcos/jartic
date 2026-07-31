@@ -17,10 +17,14 @@ export function useContinueRoomModalModel(props: ContinueRoomModalProps) {
     }
   }, [props.open]);
 
-  const handleSelectMode = useCallback((next: ContinueMode) => {
-    setMode(next);
-    setError(null);
-  }, []);
+  const handleSelectMode = useCallback(
+    (next: ContinueMode) => {
+      if (!props.canChangeTheme) return;
+      setMode(next);
+      setError(null);
+    },
+    [props.canChangeTheme],
+  );
 
   const handleThemeChange = useCallback((value: string) => {
     setTheme(value);
@@ -28,7 +32,7 @@ export function useContinueRoomModalModel(props: ContinueRoomModalProps) {
   }, []);
 
   const handleConfirm = useCallback(() => {
-    if (mode === 'sameTheme') {
+    if (!props.canChangeTheme || mode === 'sameTheme') {
       props.onConfirm('sameTheme');
       return;
     }

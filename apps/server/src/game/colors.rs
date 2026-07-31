@@ -16,6 +16,7 @@ use crate::{
 };
 
 pub const COLOR_SELECTION_SECONDS: u64 = WORD_CHOICE_SECONDS;
+pub const ROOM_THEME: &str = "Cores";
 
 pub const ALL_COLORS: [GameColor; 11] = [
     GameColor::Red,

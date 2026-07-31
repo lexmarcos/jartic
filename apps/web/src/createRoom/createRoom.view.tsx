@@ -61,9 +61,18 @@ function Slider(props: SliderProps) {
 }
 
 export function CreateRoomView(props: CreateRoomViewProps) {
+  const isColorsMode = props.form.gameMode === 'colors';
+
   return (
     <main className="shell stack">
-      <SiteHeader linkToHome tagline="Escolha o tema e ajuste a partida" />
+      <SiteHeader
+        linkToHome
+        tagline={
+          isColorsMode
+            ? 'O assunto é Cores — ajuste a partida'
+            : 'Escolha o tema e ajuste a partida'
+        }
+      />
 
       <form
         className="stack create-room"
@@ -73,52 +82,68 @@ export function CreateRoomView(props: CreateRoomViewProps) {
         }}
       >
         <section className="panel panel--primary reveal reveal--1">
-          <h1 className="panel__title panel__title--orange">O tema dos desenhos</h1>
+          <h1 className="panel__title panel__title--orange">O assunto da sala</h1>
 
-          <div className="field">
-            <label className="field__label" htmlFor="create-theme">
-              Sobre o que a galera vai desenhar?
-            </label>
-            <input
-              id="create-theme"
-              className="input input--lg"
-              value={props.form.theme}
-              maxLength={120}
-              autoFocus
-              placeholder="Ex.: Bosses de Dark Souls 2"
-              aria-invalid={props.errors.theme ? true : undefined}
-              aria-describedby={props.errors.theme ? 'create-theme-error' : 'create-theme-help'}
-              onChange={(event) => props.onFieldChange('theme', event.target.value)}
-            />
-            {props.errors.theme ? (
-              <p className="field__error" id="create-theme-error">
-                {props.errors.theme}
-              </p>
-            ) : (
-              <p className="field__hint" id="create-theme-help">
-                Quanto mais específico, mais engraçadas as palavras. Vale de bosses de Dark
-                Souls 2 a objetos de cozinha.
-              </p>
-            )}
-          </div>
+          {isColorsMode ? (
+            <div className="notice notice--info create-room__fixed-theme" role="status">
+              <strong>Cores</strong>
+              <span>
+                Não é necessário escolher um assunto: neste modo, a resposta de cada rodada
+                será uma cor.
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="field">
+                <label className="field__label" htmlFor="create-theme">
+                  Sobre o que a galera vai desenhar?
+                </label>
+                <input
+                  id="create-theme"
+                  className="input input--lg"
+                  value={props.form.theme}
+                  maxLength={120}
+                  autoFocus
+                  placeholder="Ex.: Bosses de Dark Souls 2"
+                  aria-invalid={props.errors.theme ? true : undefined}
+                  aria-describedby={
+                    props.errors.theme ? 'create-theme-error' : 'create-theme-help'
+                  }
+                  onChange={(event) => props.onFieldChange('theme', event.target.value)}
+                />
+                {props.errors.theme ? (
+                  <p className="field__error" id="create-theme-error">
+                    {props.errors.theme}
+                  </p>
+                ) : (
+                  <p className="field__hint" id="create-theme-help">
+                    Quanto mais específico, mais engraçadas as palavras. Vale de bosses de
+                    Dark Souls 2 a objetos de cozinha.
+                  </p>
+                )}
+              </div>
 
-          <div className="create-room__suggestions">
-            <p className="create-room__suggestions-label">Sem ideia? Pegue uma destas:</p>
-            <ul className="create-room__chips">
-              {props.themeSuggestions.map((suggestion) => (
-                <li key={suggestion}>
-                  <button
-                    type="button"
-                    className="chip"
-                    aria-pressed={props.form.theme === suggestion}
-                    onClick={() => props.onPickSuggestion(suggestion)}
-                  >
-                    {suggestion}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
+              <div className="create-room__suggestions">
+                <p className="create-room__suggestions-label">
+                  Sem ideia? Pegue uma destas:
+                </p>
+                <ul className="create-room__chips">
+                  {props.themeSuggestions.map((suggestion) => (
+                    <li key={suggestion}>
+                      <button
+                        type="button"
+                        className="chip"
+                        aria-pressed={props.form.theme === suggestion}
+                        onClick={() => props.onPickSuggestion(suggestion)}
+                      >
+                        {suggestion}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </>
+          )}
         </section>
 
         <section className="panel reveal reveal--2">
@@ -176,6 +201,7 @@ export function CreateRoomView(props: CreateRoomViewProps) {
               className="input"
               value={props.form.nickname}
               maxLength={18}
+              autoFocus={isColorsMode}
               autoComplete="nickname"
               aria-invalid={props.errors.nickname ? true : undefined}
               aria-describedby={

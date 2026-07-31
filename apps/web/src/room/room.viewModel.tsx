@@ -118,6 +118,7 @@ function RoomStageViewModel() {
       <ContinueRoomModal
         open={model.continueModalOpen}
         currentTheme={connection.snapshot?.room.theme ?? ''}
+        canChangeTheme={connection.snapshot?.room.settings.gameMode !== 'colors'}
         onCancel={model.handleCloseContinueModal}
         onConfirm={model.handleConfirmContinue}
       />
