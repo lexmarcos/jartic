@@ -12,6 +12,40 @@
       content="Jartic — jogo multiplayer de desenho e adivinhação com palavras geradas por IA a partir do tema da sala."
     />
     <title>Jartic — desenhe, adivinhe, ria</title>
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-3GXCWM2GE4"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      gtag('js', new Date());
+
+      /*
+       * Consentimento LGPD: nada é rastreado até o jogador decidir no banner.
+       * Quem já decidiu em uma visita anterior restaura a escolha salva
+       * (jartic:consent) aqui, de forma síncrona, antes do primeiro page_view.
+       * `wait_for_update` dá ao banner tempo de atualizar o consentimento antes
+       * de o page_view inicial ser disparado.
+       */
+      var analytics = 'denied';
+      try {
+        if (window.localStorage.getItem('jartic:consent') === 'accepted') {
+          analytics = 'granted';
+        }
+      } catch (e) {}
+
+      gtag('consent', 'default', {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: analytics,
+        functionality_storage: 'granted',
+        wait_for_update: 500,
+      });
+
+      gtag('config', 'G-3GXCWM2GE4');
+    </script>
   </head>
   <body>
     <div id="root"></div>
