@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
+import { trackServerEvent } from '../../shared/analytics/track';
 import { socketUrl } from '../http/client';
 import { parseServerEvent, type ClientEvent } from '../protocol/events';
 import type { StoredSession } from '../session';
@@ -97,6 +98,8 @@ export function useRoomConnectionModel(
       socket.onmessage = (message) => {
         const event = parseServerEvent(String(message.data));
         if (!event) return;
+
+        trackServerEvent(event);
 
         if (
           event.type === 'draw.stroke' ||

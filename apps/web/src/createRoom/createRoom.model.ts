@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { createRoom } from '../services/api/rooms';
 import { ApiError } from '../services/http/client';
 import { loadNickname, saveNickname, saveSession } from '../services/session';
+import { trackEvent } from '../shared/analytics/track';
 import {
   createRoomSchema,
   defaultCreateRoomForm,
@@ -77,6 +78,17 @@ export function useCreateRoomModel() {
     }
 
     setErrors({});
+    trackEvent('create_room', {
+      theme: result.data.theme,
+      game_mode: result.data.gameMode,
+      max_players: result.data.maxPlayers,
+      score_target: result.data.scoreTarget,
+      max_words_per_player: result.data.maxWordsPerPlayer,
+      round_duration_seconds: result.data.roundDurationSeconds,
+      is_public: result.data.isPublic,
+      allow_join_in_progress: result.data.allowJoinInProgress,
+      language: result.data.language,
+    });
     mutation.mutate({ ...result.data, roomName: roomNameFor(result.data.nickname) });
   }, [form, mutation]);
 

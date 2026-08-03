@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { useRoomConnection } from '../services/roomConnection/roomConnection.context';
 import { clearSession } from '../services/session';
+import { trackEvent } from '../shared/analytics/track';
 
 const CHOICE_TOTAL_SECONDS = 10;
 const RESULTS_TOTAL_SECONDS = 8;
@@ -18,6 +19,7 @@ export function useGameModel() {
   const navigate = useNavigate();
 
   const snapshot = connection.snapshot;
+  const roomCode = snapshot?.room.code ?? connection.roomId;
   const round = snapshot?.round ?? null;
   const isDrawer = snapshot?.you.isDrawer ?? false;
   const status = snapshot?.room.status ?? 'waiting';
@@ -48,11 +50,20 @@ export function useGameModel() {
 
   const handleSendMessage = useCallback(
     (text: string) => {
-      connection.send(
-        canGuess ? { type: 'submit_guess', text } : { type: 'chat_message', text },
-      );
+      // O mesmo campo decide palpite ou mensagem de chat: só o palpite vai
+      // para o analytics, e nunca com o texto — só o tamanho.
+      if (canGuess) {
+        trackEvent('submit_guess', {
+          room_code: roomCode,
+          round_number: round?.number ?? 0,
+          text_length: text.length,
+        });
+        connection.send({ type: 'submit_guess', text });
+      } else {
+        connection.send({ type: 'chat_message', text });
+      }
     },
-    [connection, canGuess],
+    [canGuess, connection, roomCode, round?.number],
   );
 
   const handleKick = useCallback(
@@ -63,9 +74,14 @@ export function useGameModel() {
   const handleChooseWord = useCallback(
     (choiceIndex: number) => {
       if (!round || round.phase !== 'choosing') return;
+      trackEvent('choose_word', {
+        room_code: roomCode,
+        round_number: round.number,
+        choice_index: choiceIndex,
+      });
       connection.send({ type: 'choose_word', roundId: round.id, choiceIndex });
     },
-    [connection, round],
+    [connection, roomCode, round],
   );
 
   const handleChooseTargetColor = useCallback(
@@ -81,25 +97,37 @@ export function useGameModel() {
       }
       colorChoicePendingRef.current = true;
       setIsSubmittingColorChoice(true);
+      trackEvent('choose_target_color', {
+        room_code: roomCode,
+        round_number: round.number,
+        choice_index: choiceIndex,
+      });
       connection.send({
         type: 'choose_target_color',
         roundId: round.id,
         choiceIndex,
       });
     },
-    [connection, gameMode, round],
+    [connection, gameMode, roomCode, round],
   );
 
   const handleRequestHint = useCallback(() => {
     if (!round || round.phase !== 'drawing') return;
+    trackEvent('request_hint', {
+      room_code: roomCode,
+      round_number: round.number,
+      hints_used: round.hintCount ?? 0,
+      max_hints: connection.maxHints,
+    });
     connection.send({ type: 'request_hint', roundId: round.id });
-  }, [connection, round]);
+  }, [connection, roomCode, round]);
 
   const handleLeave = useCallback(() => {
+    trackEvent('leave_room', { room_code: roomCode, screen: 'game' });
     connection.send({ type: 'leave_room' });
     clearSession(connection.roomId);
     navigate('/', { replace: true });
-  }, [connection, navigate]);
+  }, [connection, navigate, roomCode]);
 
   const topicVote = snapshot?.topicVote ?? null;
   const hasRespondedToVote = Boolean(

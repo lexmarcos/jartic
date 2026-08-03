@@ -11,6 +11,7 @@ import {
   saveSession,
   type StoredSession,
 } from '../services/session';
+import { trackEvent } from '../shared/analytics/track';
 import { nicknameSchema } from './room.schema';
 import type { RoomStage } from './room.types';
 
@@ -122,6 +123,10 @@ export function useRoomStageModel() {
 
   const handleConfirmContinue = useCallback(
     (mode: 'sameTheme' | 'newTheme', theme?: string) => {
+      trackEvent('continue_game', {
+        mode: mode === 'sameTheme' ? 'same_theme' : 'new_theme',
+        theme: mode === 'newTheme' ? theme : undefined,
+      });
       connection.send({ type: 'continue_game', mode, theme });
       setContinueModalOpen(false);
     },
@@ -133,6 +138,10 @@ export function useRoomStageModel() {
       'Finalizar a sala agora? Todos serão desconectados e nada será salvo.',
     );
     if (confirmed) {
+      trackEvent('finish_room', {
+        room_code: connection.snapshot?.room.code ?? connection.roomId,
+        screen: 'podium',
+      });
       connection.send({ type: 'finish_room' });
     }
   }, [connection]);

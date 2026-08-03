@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useRoomConnection } from '../services/roomConnection/roomConnection.context';
+import { trackEvent } from '../shared/analytics/track';
 
 function normalized(value: string): string {
   return value
@@ -29,17 +30,11 @@ export function useWordSubmissionModel() {
   const submission = snapshot?.wordSubmission;
   const maxWords = submission?.maxWordsPerPlayer ?? 0;
   const [words, setWords] = useState<string[]>(() =>
-    Array.from(
-      { length: maxWords },
-      (_, index) => submission?.yourWords[index] ?? '',
-    ),
+    Array.from({ length: maxWords }, (_, index) => submission?.yourWords[index] ?? ''),
   );
   const [isSubmittingReady, setIsSubmittingReady] = useState(false);
   const [lastSent, setLastSent] = useState<string[]>(() =>
-    Array.from(
-      { length: maxWords },
-      (_, index) => submission?.yourWords[index] ?? '',
-    ),
+    Array.from({ length: maxWords }, (_, index) => submission?.yourWords[index] ?? ''),
   );
 
   useEffect(() => {
@@ -111,6 +106,10 @@ export function useWordSubmissionModel() {
       return;
     }
     setIsSubmittingReady(true);
+    trackEvent('word_submission_ready', {
+      game_mode: snapshot?.room.settings.gameMode ?? 'classic',
+      word_count: sanitizedWords.length,
+    });
     connection.send({ type: 'set_preparation_ready', words: sanitizedWords });
     setLastSent(sanitizedWords);
   }, [
@@ -118,6 +117,7 @@ export function useWordSubmissionModel() {
     isReady,
     isSubmittingReady,
     sanitizedWords,
+    snapshot,
     submission,
     validationMessage,
   ]);
@@ -127,10 +127,7 @@ export function useWordSubmissionModel() {
     submission,
     words,
     isReady,
-    isSaving:
-      !isReady &&
-      !validationMessage &&
-      serializedWords !== serializedLastSent,
+    isSaving: !isReady && !validationMessage && serializedWords !== serializedLastSent,
     isSubmittingReady,
     validationMessage,
     handleWordChange,

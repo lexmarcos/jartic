@@ -4,15 +4,13 @@ import { useNavigate } from 'react-router-dom';
 import { useRoomConnection } from '../services/roomConnection/roomConnection.context';
 import { clearSession } from '../services/session';
 import type { RoomSettings } from '../services/protocol/events';
+import { trackEvent } from '../shared/analytics/track';
 
 const MIN_PLAYERS = 2;
 
 /** Ajustes numéricos da sala, todos controlados por sliders no lobby. */
 type NumericSetting =
-  | 'scoreTarget'
-  | 'roundDurationSeconds'
-  | 'maxPlayers'
-  | 'maxWordsPerPlayer';
+  'scoreTarget' | 'roundDurationSeconds' | 'maxPlayers' | 'maxWordsPerPlayer';
 
 type SettingsDraft = Partial<Record<NumericSetting, number>>;
 
@@ -23,9 +21,7 @@ type PendingExit = 'leave' | 'finish' | null;
 const SETTINGS_DEBOUNCE_MS = 180;
 
 function readSetting(settings: RoomSettings, field: NumericSetting): number {
-  return field === 'maxWordsPerPlayer'
-    ? settings.custom.maxWordsPerPlayer
-    : settings[field];
+  return field === 'maxWordsPerPlayer' ? settings.custom.maxWordsPerPlayer : settings[field];
 }
 
 function applyDraft(settings: RoomSettings, draft: SettingsDraft): RoomSettings {
@@ -95,6 +91,9 @@ export function useLobbyModel() {
     const link = `${window.location.origin}/room/${connection.roomId}`;
     const done = () => {
       setLinkCopied(true);
+      trackEvent('lobby_copy_link', {
+        room_code: snapshot?.room.code ?? connection.roomId,
+      });
       window.setTimeout(() => setLinkCopied(false), 2500);
     };
 
@@ -103,11 +102,22 @@ export function useLobbyModel() {
     } else {
       done();
     }
-  }, [connection.roomId]);
+  }, [connection.roomId, snapshot]);
 
   const handleStart = useCallback(() => {
+    if (!snapshot) return;
+    const settings = snapshot.room.settings;
+    trackEvent('start_game', {
+      room_code: snapshot.room.code,
+      game_mode: settings.gameMode,
+      max_players: settings.maxPlayers,
+      score_target: settings.scoreTarget,
+      round_duration_seconds: settings.roundDurationSeconds,
+      max_words_per_player: settings.custom.maxWordsPerPlayer,
+      player_count: snapshot.players.filter((player) => player.connected).length,
+    });
     connection.send({ type: 'start_game' });
-  }, [connection]);
+  }, [connection, snapshot]);
 
   /* Sair e finalizar são irreversíveis: passam por uma segunda confirmação. */
   const handleAskLeave = useCallback(() => setPendingExit('leave'), []);
@@ -115,16 +125,19 @@ export function useLobbyModel() {
   const handleCancelExit = useCallback(() => setPendingExit(null), []);
 
   const handleConfirmExit = useCallback(() => {
+    const roomCode = snapshot?.room.code ?? connection.roomId;
     if (pendingExit === 'leave') {
+      trackEvent('leave_room', { room_code: roomCode, screen: 'lobby' });
       connection.send({ type: 'leave_room' });
       clearSession(connection.roomId);
       navigate('/', { replace: true });
     } else if (pendingExit === 'finish') {
+      trackEvent('finish_room', { room_code: roomCode, screen: 'lobby' });
       connection.send({ type: 'finish_room' });
     }
 
     setPendingExit(null);
-  }, [connection, navigate, pendingExit]);
+  }, [connection, navigate, pendingExit, snapshot]);
 
   const handleKick = useCallback(
     (playerId: string) => {

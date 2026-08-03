@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { joinRoom, listRooms } from '../services/api/rooms';
 import { ApiError } from '../services/http/client';
 import { loadNickname, saveNickname, saveSession } from '../services/session';
+import { trackEvent } from '../shared/analytics/track';
 import { nicknameSchema } from './home.schema';
 
 const REFRESH_INTERVAL_MS = 4000;
@@ -69,15 +70,27 @@ export function useHomeModel() {
     const validNickname = validateNickname();
     if (!validNickname) return;
     saveNickname(validNickname);
+    trackEvent('create_flow_started', {});
     navigate('/create');
   }, [navigate, validateNickname]);
 
   const handleJoinRoom = useCallback(
     (roomId: string) => {
       setActionError(null);
+      // A lista pode estar desatualizada: sem a sala achada, só o id vai ao ar.
+      const room = roomsQuery.data?.find((item) => item.id === roomId);
+      trackEvent('join_room', {
+        room_id: roomId,
+        room_code: room?.code,
+        theme: room?.theme ?? null,
+        player_count: room?.playerCount,
+        max_players: room?.maxPlayers,
+        game_mode: room?.gameMode,
+        allow_join_in_progress: room?.allowJoinInProgress,
+      });
       joinMutation.mutate(roomId);
     },
-    [joinMutation],
+    [joinMutation, roomsQuery.data],
   );
 
   const handleRefresh = useCallback(() => {

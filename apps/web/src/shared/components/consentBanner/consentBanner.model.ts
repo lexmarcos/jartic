@@ -10,6 +10,8 @@
  * `ad_personalization` ficam sempre negados; `functionality_storage` segue
  * concedido porque o jogo funciona sem rastreio.
  */
+import { trackEvent } from '../../analytics/track';
+
 export type ConsentChoice = 'accepted' | 'rejected';
 
 export const CONSENT_KEY = 'jartic:consent';
@@ -43,6 +45,8 @@ function setConsent(choice: ConsentChoice): void {
   if (choice === 'accepted') {
     // O page_view inicial foi suprimido pela negação padrão: dispara de novo.
     window.gtag?.('event', 'page_view');
+    // Precisa vir depois do `consent, update` acima: antes, o gtag descartaria.
+    trackEvent('consent_accepted', {});
   }
 }
 
