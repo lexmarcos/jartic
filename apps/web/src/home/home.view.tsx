@@ -21,6 +21,38 @@ const THEME_SAMPLES = [
   'Coisas do escritório',
 ];
 
+/*
+ * Texto de SEO da home. As perguntas e respostas PRECISAM bater com o bloco
+ * FAQPage do index.html (dados estruturados) — edite os dois juntos.
+ */
+const FAQ_ITEMS = [
+  {
+    question: 'O que é o Jartic?',
+    answer:
+      'O Jartic é um jogo multiplayer online de desenho e adivinhação. Um jogador desenha e os outros tentam adivinhar a palavra no chat, seguindo as regras clássicas do gênero — mas com um diferencial: a IA transforma o tema escolhido pelo líder da sala em uma lista de palavras desenháveis.',
+  },
+  {
+    question: 'O Jartic é grátis?',
+    answer:
+      'Sim, o Jartic é 100% grátis. Não há planos pagos, assinaturas nem conteúdo bloqueado.',
+  },
+  {
+    question: 'Preciso baixar ou instalar algo para jogar?',
+    answer:
+      'Não. O Jartic roda direto no navegador, sem download e sem instalação. Basta abrir o site, escolher um apelido e criar ou entrar em uma sala.',
+  },
+  {
+    question: 'Como funciona o Jartic?',
+    answer:
+      'O líder cria a sala e escolhe qualquer tema. A IA transforma o tema em palavras desenháveis. A cada rodada um jogador desenha e os outros tentam adivinhar no chat; quem acerta mais rápido ganha mais pontos, e o desenhista pontua por cada acerto.',
+  },
+  {
+    question: 'O Jartic é parecido com o Gartic?',
+    answer:
+      'É do mesmo gênero: desenhar e adivinhar em partidas multiplayer. A diferença é que no Jartic o líder da sala escolhe o tema e a IA gera as palavras a partir dele — dá para jogar com temas de Dark Souls, memes de 2012 ou qualquer coisa que você imaginar.',
+  },
+];
+
 const HOW_IT_WORKS = [
   {
     title: 'Escolha o tema',
@@ -189,6 +221,37 @@ export function HomeView(props: HomeViewProps) {
             </li>
           ))}
         </ol>
+      </section>
+
+      {/* Conteúdo textual para SEO: crawlers renderizam o JS, mas texto rico e
+          perguntas frequentes dão contexto de sobra ao Google. O FAQPage do
+          index.html precisa continuar espelhando este FAQ. */}
+      <section className="panel home__seo reveal reveal--4">
+        <h2 className="panel__title panel__title--orange">O que é o Jartic?</h2>
+        <p className="home__seo-lead">
+          O Jartic é um jogo multiplayer online de desenho e adivinhação, feito
+          para jogar com amigos direto no navegador — grátis e sem download. O
+          líder da sala escolhe qualquer tema, a IA transforma o tema em
+          palavras desenháveis e, a cada rodada, um jogador desenha enquanto o
+          resto tenta adivinhar no chat.
+        </p>
+        <p className="home__seo-text">
+          Se você curte jogos de desenho como o Gartic, o Jartic é uma
+          alternativa com um toque diferente: as palavras não vêm de um banco
+          fixo — elas nascem do tema que a sua sala escolher. Quem acerta mais
+          rápido ganha mais pontos, o desenhista pontua por cada acerto e o
+          pódio coroa quem desenhou e adivinhou melhor.
+        </p>
+
+        <h3 className="home__seo-subtitle">Perguntas frequentes</h3>
+        <div className="home__faq">
+          {FAQ_ITEMS.map((item) => (
+            <details className="home__faq-item" key={item.question}>
+              <summary>{item.question}</summary>
+              <p>{item.answer}</p>
+            </details>
+          ))}
+        </div>
       </section>
     </main>
   );
