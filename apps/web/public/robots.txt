@@ -1,0 +1,6 @@
+# Jartic — política de rastreamento
+# O site é um app de página única: tudo o que vale indexar está na raiz.
+User-agent: *
+Allow: /
+
+Sitemap: https://jartic.pro/sitemap.xml
