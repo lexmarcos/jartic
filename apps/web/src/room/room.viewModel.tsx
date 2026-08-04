@@ -17,6 +17,16 @@ import { RoomJoinView } from './room.view';
 export function RoomViewModel() {
   const model = useRoomSessionModel();
 
+  // Título descritivo por rota: links de convite de sala compartilhados
+  // (WhatsApp etc.) herdam o título da aba em vez do genérico do index.html.
+  useEffect(() => {
+    const previous = document.title;
+    document.title = model.roomId ? `Sala ${model.roomId} — Jartic` : previous;
+    return () => {
+      document.title = previous;
+    };
+  }, [model.roomId]);
+
   if (!model.session) {
     return (
       <RoomJoinView
