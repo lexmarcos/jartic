@@ -7,11 +7,141 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- ============================================================ SEO === -->
+    <title>Jartic — Jogo de Desenho e Adivinhação Online</title>
     <meta
       name="description"
-      content="Jartic — jogo multiplayer de desenho e adivinhação com palavras geradas por IA a partir do tema da sala."
+      content="Jartic é o jogo multiplayer online de desenho e adivinhação com palavras geradas por IA. Crie sua sala, escolha qualquer tema e desenhe enquanto seus amigos tentam adivinhar. Grátis, direto no navegador, sem download."
     />
-    <title>Jartic — desenhe, adivinhe, ria</title>
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://jartic.pro/" />
+    <meta name="theme-color" content="#ff7a18" />
+    <meta name="application-name" content="Jartic" />
+
+    <!-- Open Graph (compartilhamento no WhatsApp/Facebook) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Jartic" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:title" content="Jartic — Jogo de Desenho e Adivinhação Online" />
+    <meta
+      property="og:description"
+      content="Jogue Jartic grátis: desenhe e adivinhe com os amigos em salas multiplayer. A IA transforma qualquer tema em palavras desenháveis. Não precisa baixar nada."
+    />
+    <meta property="og:url" content="https://jartic.pro/" />
+    <meta property="og:image" content="https://jartic.pro/logo.png" />
+    <meta property="og:image:width" content="730" />
+    <meta property="og:image:height" content="369" />
+    <meta property="og:image:alt" content="Logo do Jartic, jogo de desenho e adivinhação" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Jartic — Jogo de Desenho e Adivinhação Online" />
+    <meta
+      name="twitter:description"
+      content="Desenhe e adivinhe com os amigos: o Jartic transforma qualquer tema em palavras. Grátis, no navegador, sem download."
+    />
+    <meta name="twitter:image" content="https://jartic.pro/logo.png" />
+
+    <!--
+      Dados estruturados (schema.org). O FAQPage precisa continuar batendo com
+      a seção "Perguntas frequentes" da home (src/home/home.view.tsx).
+    -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://jartic.pro/#website",
+            "url": "https://jartic.pro/",
+            "name": "Jartic",
+            "description": "Jogo multiplayer online de desenho e adivinhação com palavras geradas por IA.",
+            "inLanguage": "pt-BR",
+            "publisher": { "@id": "https://jartic.pro/#organization" }
+          },
+          {
+            "@type": "VideoGame",
+            "@id": "https://jartic.pro/#game",
+            "name": "Jartic",
+            "url": "https://jartic.pro/",
+            "image": "https://jartic.pro/logo.png",
+            "description": "Jogo multiplayer de desenho e adivinhação: o líder escolhe um tema e a IA gera a lista de palavras desenháveis. Cada rodada um jogador desenha e os outros tentam adivinhar no chat.",
+            "genre": ["Desenho", "Adivinhação", "Party Game", "Multiplayer"],
+            "applicationCategory": "Game",
+            "operatingSystem": "Qualquer navegador moderno",
+            "playMode": "Multiplayer",
+            "inLanguage": "pt-BR",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "BRL",
+              "availability": "https://schema.org/InStock"
+            },
+            "publisher": { "@id": "https://jartic.pro/#organization" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://jartic.pro/#organization",
+            "name": "Jartic",
+            "url": "https://jartic.pro/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://jartic.pro/logo.png",
+              "width": 730,
+              "height": 369
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://jartic.pro/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "O que é o Jartic?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "O Jartic é um jogo multiplayer online de desenho e adivinhação. Um jogador desenha e os outros tentam adivinhar a palavra no chat, seguindo as regras clássicas do gênero — mas com um diferencial: a IA transforma o tema escolhido pelo líder da sala em uma lista de palavras desenháveis."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "O Jartic é grátis?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Sim, o Jartic é 100% grátis. Não há planos pagos, assinaturas nem conteúdo bloqueado."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Preciso baixar ou instalar algo para jogar?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Não. O Jartic roda direto no navegador, sem download e sem instalação. Basta abrir o site, escolher um apelido e criar ou entrar em uma sala."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Como funciona o Jartic?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "O líder cria a sala e escolhe qualquer tema. A IA transforma o tema em palavras desenháveis. A cada rodada um jogador desenha e os outros tentam adivinhar no chat; quem acerta mais rápido ganha mais pontos, e o desenhista pontua por cada acerto."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "O Jartic é parecido com o Gartic?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "É do mesmo gênero: desenhar e adivinhar em partidas multiplayer. A diferença é que no Jartic o líder da sala escolhe o tema e a IA gera as palavras a partir dele — dá para jogar com temas de Dark Souls, memes de 2012 ou qualquer coisa que você imaginar."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-3GXCWM2GE4"></script>
     <script>
@@ -50,5 +180,22 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!--
+      Fallback sem JavaScript: mantém o essencial legível para crawlers que
+      não executam JS e para visitantes com scripts bloqueados. O app real
+      (src/home) substitui o #root e mostra a versão interativa.
+    -->
+    <noscript>
+      <main style="font-family: system-ui, sans-serif; max-width: 60ch; margin: 2rem auto; padding: 0 1rem;">
+        <h1>Jartic — jogo online de desenho e adivinhação</h1>
+        <p>
+          O Jartic é um jogo multiplayer de desenho e adivinhação: o líder cria a
+          sala, escolhe qualquer tema e a IA transforma o tema em palavras
+          desenháveis. A cada rodada um jogador desenha e o resto tenta
+          adivinhar no chat. Grátis, direto no navegador, sem download.
+        </p>
+        <p>Desenhe. Adivinhe. Ria.</p>
+      </main>
+    </noscript>
   </body>
 </html>
